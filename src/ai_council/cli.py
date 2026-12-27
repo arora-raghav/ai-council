@@ -19,6 +19,7 @@ from .config import DEFAULT_CONFIGURATION, ConfigurationError, resolve_configura
 from .ledger import _local_file, save_json
 from .orchestrator import run_council
 from .prompts import LEVEL_WORDS, ROUNDS
+from .report_json import write_json_report
 from .source_pack import SourcePackError, _absolute_path, build_context_pack
 from .transports import PromptBudgetError, TransportError, TransportTimeoutError, build_transport
 from .transports.amp import _child_environment, find_cli
@@ -184,6 +185,11 @@ def _build_run_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--base-url", default=None, help="Override API base URL (e.g. OpenRouter/Ollama)")
     parser.add_argument("--view", action="store_true", help="Open the run's page in the browser afterwards")
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Export the run report as JSON",
+    )
     parser.add_argument("--prepare-only", action="store_true", help="Create source packs without model calls")
     parser.add_argument("--config", type=Path, help="JSON task, model and role configuration")
     task = parser.add_mutually_exclusive_group()
@@ -452,13 +458,16 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
                 "The coordinator says this needs analysis the council did not do; "
                 "start a new run for it."
             )
+
     print("Report: " + str(run_dir / "report.md"))
+    if args.json:
+        json_report = write_json_report(run_dir, state)
+        print("JSON report: " + str(json_report))
     report_origin = origin if configuration.get("transport") == "amp" else ""
     show_pages(run_dir, args.view, amp_url=report_origin)
     if args.follow_up is not None:
         return 0 if state["follow_ups"][-1]["answer"] else 2
     return 0 if state["status"] == "complete" else 2
-
 
 def main(argv: list[str] | None = None) -> int:
     """Unified CLI entrypoint for ``ai-council`` (supports ``run``, ``view``, ``setup``, and top-level flags)."""

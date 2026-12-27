@@ -258,6 +258,7 @@ class CliTests(unittest.TestCase):
                     "api",
                     "--skip-intake",
                     "--yes",
+		    "--json",
                     "--reasoning",
                     "low",
                     "--max-iterations",
@@ -268,6 +269,18 @@ class CliTests(unittest.TestCase):
         self.assertTrue((run_dir / "report.md").is_file())
         self.assertTrue((run_dir / "report.html").is_file())
         self.assertIn("Option A is simpler.", (run_dir / "report.md").read_text(encoding="utf-8"))
+        self.assertTrue((run_dir / "report.json").is_file())
+
+        json_report = json.loads(
+            (run_dir / "report.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(json_report["status"], "complete")
+        self.assertEqual(
+            json_report["consensus"]["answer"],
+            "Option A is simpler.",
+        )
+        self.assertIn("JSON report:", stdout.getvalue())
+
 
     def test_invalid_flag_combinations_and_safe_errors(self) -> None:
         run_dir = self.root / "bad-run"
