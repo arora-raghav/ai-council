@@ -164,13 +164,13 @@ AI Council ships with a zero-bloat `ApiTransport` (`--transport api`, default) a
 
 ```bash
 # bash (add to ~/.bashrc)
-source <(ai-council completions bash)
+eval "$(ai-council completions bash)"
 
 # zsh (add to ~/.zshrc, after compinit)
-source <(ai-council completions zsh)
+eval "$(ai-council completions zsh)"
 
 # fish
-ai-council completions fish > ~/.config/fish/completions/ai-council.fish
+ai-council completions fish > ~/.config/fish/completions/ai-council.fish && ai-council completions fish > ~/.config/fish/completions/ai-council-cli.fish
 ```
 
 ### Common Commands
