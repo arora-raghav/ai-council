@@ -261,7 +261,11 @@ def _handle_completions(args: argparse.Namespace) -> int:
         "setup": _build_setup_parser(),
         "completions": _build_completions_parser(),
     }
-    sys.stdout.write(completions.render(args.shell, parsers))
+    try:
+            sys.stdout.write(completions.render(args.shell, parsers))
+        sys.stdout.flush()
+        except BrokenPipeError:
+        return 0
     return 0
 
 
