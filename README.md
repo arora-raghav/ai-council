@@ -162,6 +162,8 @@ AI Council ships with a zero-bloat `ApiTransport` (`--transport api`, default) a
 
 ### Shell Completions
 
+Use `eval` rather than `source <(...)`: macOS ships bash 3.2, which silently ignores process substitution in `source`, and in zsh `source <(...)` can close the pipe early and make the CLI die with `BrokenPipeError`. For fish, also write `ai-council-cli.fish`, as the script registers completions for both command names.
+
 ```bash
 # bash (add to ~/.bashrc)
 eval "$(ai-council completions bash)"
