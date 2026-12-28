@@ -70,6 +70,34 @@ class CliTests(unittest.TestCase):
         self.assertEqual(0, rc)
         self.assertEqual("", err.getvalue())
 
+    def test_completions_windows_einval_pipe_returns_zero_with_empty_stderr(self) -> None:
+        class _WinBrokenOut(io.StringIO):
+            def flush(self) -> None:
+                raise OSError(22, "Invalid argument")
+
+        err = io.StringIO()
+        with (
+            contextlib.redirect_stdout(_WinBrokenOut()),
+            contextlib.redirect_stderr(err),
+        ):
+            rc = cli.main(["completions", "zsh"])
+        self.assertEqual(0, rc)
+        self.assertEqual("", err.getvalue())
+
+    def test_completions_non_pipe_oserror_is_not_swallowed(self) -> None:
+        class _PermissionOut(io.StringIO):
+            def flush(self) -> None:
+                raise PermissionError(13, "Permission denied")
+
+        err = io.StringIO()
+        with (
+            contextlib.redirect_stdout(_PermissionOut()),
+            contextlib.redirect_stderr(err),
+        ):
+            rc = cli.main(["completions", "zsh"])
+        self.assertEqual(2, rc)
+        self.assertIn("PermissionError", err.getvalue())
+
     def test_completions_broken_pipe_falls_back_when_devnull_dup2_fails(self) -> None:
         class _BrokenFdOut(io.StringIO):
             def fileno(self) -> int:

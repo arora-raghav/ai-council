@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import errno
 import io
 import json
 import os
@@ -287,10 +288,15 @@ def _handle_completions(args: argparse.Namespace) -> int:
         "setup": _build_setup_parser(),
         "completions": _build_completions_parser(),
     }
+    script = completions.render(args.shell, parsers)
     try:
-        sys.stdout.write(completions.render(args.shell, parsers))
+        sys.stdout.write(script)
         sys.stdout.flush()
     except BrokenPipeError:
+        _silence_broken_stdout()
+    except OSError as error:
+        if error.errno not in (errno.EPIPE, errno.EINVAL):
+            raise
         _silence_broken_stdout()
     return 0
 
