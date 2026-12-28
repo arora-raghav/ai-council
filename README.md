@@ -162,17 +162,19 @@ AI Council ships with a zero-bloat `ApiTransport` (`--transport api`, default) a
 
 ### Shell Completions
 
-Use `eval` rather than `source <(...)`: macOS ships bash 3.2, which silently ignores process substitution in `source`, and in zsh `source <(...)` can close the pipe early and make the CLI die with `BrokenPipeError`. For fish, also write `ai-council-cli.fish`, as the script registers completions for both command names.
+Use `eval` rather than `source <(...)`: macOS ships bash 3.2, which silently ignores process substitution in `source`, and in zsh `source <(...)` can close the pipe early and make the CLI die with `BrokenPipeError`.
 
 ```bash
-# bash (add to ~/.bashrc)
+# bash (add to ~/.bashrc; works across macOS default bash 3.2+ and modern bash)
 eval "$(ai-council completions bash)"
 
 # zsh (add to ~/.zshrc, after compinit)
 eval "$(ai-council completions zsh)"
 
 # fish
-ai-council completions fish > ~/.config/fish/completions/ai-council.fish && ai-council completions fish > ~/.config/fish/completions/ai-council-cli.fish
+ai-council completions fish > ~/.config/fish/completions/ai-council.fish
+# Optional: also enable autoloaded completions when invoking the `ai-council-cli` alias
+ai-council completions fish > ~/.config/fish/completions/ai-council-cli.fish
 ```
 
 ### Common Commands
