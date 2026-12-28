@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 from ai_council.batch import (
     BATCH_FORMAT,
+    _rel_report_path,
     disable_schedule,
     enable_schedule,
     get_schedules_dir,
@@ -636,6 +637,16 @@ class BatchExecutionTests(unittest.IsolatedAsyncioTestCase):
         # Reused run_dir from summary2 now has report.json linked.
         self.assertTrue(summary3["targets"][0]["report_json_rel"].endswith("report.json"))
         self.assertIn("Report (JSON):", (self.runs_root / "batch-summary.md").read_text(encoding="utf-8"))
+
+    def test_rel_report_path_normalizes_windows_separators(self) -> None:
+        with (
+            patch("ai_council.batch.os.path.relpath", return_value="target-a\\report.md"),
+            patch("ai_council.batch.os.sep", "\\"),
+        ):
+            self.assertEqual(
+                "target-a/report.md",
+                _rel_report_path(self.runs_root, self.runs_root / "target-a" / "report.md"),
+            )
 
 
 if __name__ == "__main__":

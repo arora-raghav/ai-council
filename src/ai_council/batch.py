@@ -1149,9 +1149,12 @@ def _inspect_uncertain_operations(state: dict) -> list[str]:
 
 def _rel_report_path(summary_dir: Path, file_path: Path) -> str:
     try:
-        return PurePosixPath(os.path.relpath(file_path, summary_dir)).as_posix()
+        rel = os.path.relpath(file_path, summary_dir)
     except ValueError:
         return file_path.as_posix()
+    if os.sep != "/":
+        rel = rel.replace(os.sep, "/")
+    return rel
 
 
 def _build_target_result(
