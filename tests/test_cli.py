@@ -55,6 +55,27 @@ class CliTests(unittest.TestCase):
             cli.main(["completions", "tcsh"])
         self.assertEqual(2, ctx.exception.code)
 
+    def test_completions_broken_pipe_exits_quietly(self) -> None:
+        class BrokenStdout:
+            def write(self, _text: str) -> None:
+                raise BrokenPipeError
+
+            def flush(self) -> None:
+                raise BrokenPipeError
+
+            def fileno(self) -> int:
+                return 1
+
+        class Args:
+            shell = "bash"
+
+        with (
+            patch.object(cli.sys, "stdout", BrokenStdout()),
+            patch.object(cli.os, "open", return_value=99),
+            patch.object(cli.os, "dup2"),
+        ):
+            self.assertEqual(0, cli._handle_completions(Args()))
+
     def test_prepare_only_succeeds_offline_without_keys_or_amp_cli(self) -> None:
         run_dir = self.root / "prep-run"
         stdout = io.StringIO()
