@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -55,26 +56,112 @@ class CliTests(unittest.TestCase):
             cli.main(["completions", "tcsh"])
         self.assertEqual(2, ctx.exception.code)
 
-    def test_completions_broken_pipe_exits_quietly(self) -> None:
-        class BrokenStdout:
-            def write(self, _text: str) -> None:
-                raise BrokenPipeError
+    def test_completions_broken_pipe_unit_returns_zero_with_empty_stderr(self) -> None:
+        class _BrokenOut(io.StringIO):
+            def write(self, s: str) -> int:
+                raise BrokenPipeError("Broken pipe")
+
+        err = io.StringIO()
+        with (
+            contextlib.redirect_stdout(_BrokenOut()),
+            contextlib.redirect_stderr(err),
+        ):
+            rc = cli.main(["completions", "zsh"])
+        self.assertEqual(0, rc)
+        self.assertEqual("", err.getvalue())
+
+    def test_completions_windows_einval_pipe_returns_zero_with_empty_stderr(self) -> None:
+        class _WinBrokenOut(io.StringIO):
+            def flush(self) -> None:
+                raise OSError(22, "Invalid argument")
+
+        err = io.StringIO()
+        with (
+            contextlib.redirect_stdout(_WinBrokenOut()),
+            contextlib.redirect_stderr(err),
+        ):
+            rc = cli.main(["completions", "zsh"])
+        self.assertEqual(0, rc)
+        self.assertEqual("", err.getvalue())
+
+    def test_completions_non_pipe_oserror_is_not_swallowed(self) -> None:
+        class _PermissionOut(io.StringIO):
+            def flush(self) -> None:
+                raise PermissionError(13, "Permission denied")
+
+        err = io.StringIO()
+        with (
+            contextlib.redirect_stdout(_PermissionOut()),
+            contextlib.redirect_stderr(err),
+        ):
+            rc = cli.main(["completions", "zsh"])
+        self.assertEqual(2, rc)
+        self.assertIn("PermissionError", err.getvalue())
+
+    def test_completions_broken_pipe_falls_back_when_devnull_dup2_fails(self) -> None:
+        class _BrokenFdOut(io.StringIO):
+            def fileno(self) -> int:
+                return 99
+
+            def write(self, s: str) -> int:
+                raise BrokenPipeError("Broken pipe")
 
             def flush(self) -> None:
-                raise BrokenPipeError
+                self.flushed = True
 
-            def fileno(self) -> int:
-                return 1
+        out = _BrokenFdOut()
+        err = io.StringIO()
+        dup2_calls: list[tuple[int, int]] = []
 
-        class Args:
-            shell = "bash"
+        def fake_dup2(src: int, dst: int) -> int:
+            dup2_calls.append((src, dst))
+            if len(dup2_calls) == 1:
+                raise OSError(22, "Invalid argument")
+            return dst
+
+        orig_open = os.open
+        orig_close = os.close
+
+        def fake_open(path: object, flags: int, mode: int = 0o777) -> int:
+            if path == os.devnull:
+                return 88
+            return orig_open(path, flags, mode)
+
+        def fake_close(fd: int) -> None:
+            if fd == 88:
+                return
+            orig_close(fd)
 
         with (
-            patch.object(cli.sys, "stdout", BrokenStdout()),
-            patch.object(cli.os, "open", return_value=99),
-            patch.object(cli.os, "dup2"),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+            patch("os.open", side_effect=fake_open),
+            patch("os.close", side_effect=fake_close),
+            patch("os.dup2", side_effect=fake_dup2),
         ):
-            self.assertEqual(0, cli._handle_completions(Args()))
+            rc = cli.main(["completions", "zsh"])
+        self.assertEqual(0, rc)
+        self.assertEqual("", err.getvalue())
+        self.assertEqual(2, len(dup2_calls))
+        self.assertEqual(99, dup2_calls[1][1])
+        self.assertTrue(getattr(out, "flushed", False))
+
+    def test_completions_broken_pipe_subprocess_exits_cleanly(self) -> None:
+        read_fd, write_fd = os.pipe()
+        os.close(read_fd)
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-m", "ai_council.cli", "completions", "zsh"],
+                check=False,
+                stdout=write_fd,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=10,
+            )
+        finally:
+            os.close(write_fd)
+        self.assertEqual(0, proc.returncode, f"stderr={proc.stderr!r}")
+        self.assertEqual("", proc.stderr)
 
     def test_prepare_only_succeeds_offline_without_keys_or_amp_cli(self) -> None:
         run_dir = self.root / "prep-run"
