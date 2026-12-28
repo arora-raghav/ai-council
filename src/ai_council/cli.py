@@ -253,6 +253,31 @@ def _build_completions_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _silence_broken_stdout() -> None:
+    try:
+        stdout_fd = sys.stdout.fileno()
+    except (OSError, ValueError, AttributeError, io.UnsupportedOperation):
+        return
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull, stdout_fd)
+        finally:
+            os.close(devnull)
+        sys.stdout.flush()
+        return
+    except (OSError, ValueError):
+        pass
+    try:
+        with tempfile.TemporaryFile(mode="w+b") as tmp:
+            os.dup2(tmp.fileno(), stdout_fd)
+            sys.stdout.flush()
+            return
+    except (OSError, ValueError):
+        pass
+    sys.stdout = io.StringIO()
+
+
 def _handle_completions(args: argparse.Namespace) -> int:
     run = _build_run_parser()
     parsers = {
@@ -266,14 +291,7 @@ def _handle_completions(args: argparse.Namespace) -> int:
         sys.stdout.write(completions.render(args.shell, parsers))
         sys.stdout.flush()
     except BrokenPipeError:
-        try:
-            devnull = os.open(os.devnull, os.O_WRONLY)
-            try:
-                os.dup2(devnull, sys.stdout.fileno())
-            finally:
-                os.close(devnull)
-        except (OSError, ValueError, AttributeError, io.UnsupportedOperation):
-            pass
+        _silence_broken_stdout()
     return 0
 
 
