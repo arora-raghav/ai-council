@@ -206,7 +206,39 @@ ai-council view --runs-root ./runs --open
 
 # Inspect local home, workspace origin, and runs directory
 ai-council setup --show
+
+# Review local Git changes with read-only snapshot grounding
+ai-council --prompt "Review local changes" --repo . --git-diff --yes
+
+# Use a built-in or user preset and custom specialist roles
+ai-council --prompt "Audit auth flow" --preset code-review --role security_reviewer --role performance_reviewer --role code_maintainer --yes
+
+# Start the local-only loopback web UI
+ai-council ui --open
+
+# Export machine-readable JSON (ai-council-report-v1) or SARIF 2.1.0 reports
+ai-council report --run-dir ./runs/task-01 --format all
+
+# Filter structured findings from a saved run
+ai-council findings --run-dir ./runs/task-01 --severity high --sort confidence
+
+# Browse history, compare runs, or prepare a verified rerun
+ai-council history list --usage
+ai-council history compare --left ./runs/run-a --right ./runs/run-b
+
+# Export and verify a deterministic, sanitized review bundle (.zip)
+ai-council bundle export --run-dir ./runs/task-01 --bundle ./task-01.zip
+ai-council bundle verify --bundle ./task-01.zip
+
+# Manage presets, specialist roles, and batch / scheduled runs
+ai-council presets list
+ai-council roles list
+ai-council batch run --spec ./batch.json --runs-root ./runs/batch --yes
 ```
+
+### Machine-Readable Reports (`report.json` & `report.sarif`)
+
+Every completed or partial council run writes `report.json` (`schema_version: "ai-council-report-v1"`) alongside `report.md` and `report.html`. Each JSON report contains `run_id`, `status`, `snapshot_sha256`, `models`, `citations` verification summary, structured `findings` (with `finding_id`, `title`, `decision`, `severity`, `confidence`, `category`, `status`, `evidence`, and `risks`), `disagreements`, `unresolved`, and `usage` availability metadata without exposing credentials or local environment secrets. Use `ai-council report --run-dir <dir> --format sarif` (or `--sarif` on `run`) to emit SARIF 2.1.0 for CI code-scanning integration.
 
 ### Configuration File (`examples/council.example.json`)
 

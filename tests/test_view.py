@@ -661,3 +661,36 @@ class ViewTests(unittest.TestCase):
             self.assertTrue(index.is_file())
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             view.main(["--runs-root", str(self.runs / "missing")])
+
+    def test_render_run_shows_citation_verification_and_usage_summary(self) -> None:
+        from ai_council.source_pack import build_context_pack
+
+        repo_dir = tempfile.TemporaryDirectory(prefix="council-view-repo-")
+        self.addCleanup(repo_dir.cleanup)
+        repo = Path(repo_dir.name)
+        (repo / "src.py").write_text("alpha = 1\nbeta = 2\n", encoding="utf-8")
+        run_dir = self.runs / "cited-run"
+        run_dir.mkdir(parents=True)
+        manifest = build_context_pack(repo, run_dir, ["src.py"], ("analyst", "critic", "practical"))
+        (run_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        state = full_state()
+        state["snapshot_sha256"] = manifest["snapshot_sha256"]
+        state["operations"] = {
+            "1-analyst": {
+                "status": "done",
+                "duration_ms": 1500,
+                "usage": {"input_tokens": 120, "output_tokens": 30, "total_tokens": 150},
+            }
+        }
+        state["coordinator"]["recommendations"][0]["evidence"] = [
+            {"path": "src.py", "start_line": 1, "end_line": 1, "quote": "alpha = 1"}
+        ]
+        (run_dir / "state.json").write_text(json.dumps(state), encoding="utf-8")
+
+        html_text = render_run(run_dir).read_text(encoding="utf-8")
+        page = Page(html_text)
+        self.assertIn("Exact citation", page.text)
+        self.assertIn("Citations verified against snapshot: 1 exact", page.text)
+        self.assertIn("Usage & cost estimate", page.text)
+        self.assertIn("150 (120 in / 30 out)", page.text)

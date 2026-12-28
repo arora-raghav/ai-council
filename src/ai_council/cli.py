@@ -16,8 +16,31 @@ import webbrowser
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import __version__, completions, view
-from .config import DEFAULT_CONFIGURATION, ConfigurationError, resolve_configuration, validate_configuration
+from . import (
+    __version__,
+    batch,
+    bundles,
+    citations,
+    completions,
+    findings,
+    git_diff,
+    history,
+    presets,
+    report_json,
+    report_md,
+    roles,
+    view,
+    web_ui,
+)
+from .config import (
+    _HELPERS,
+    DEFAULT_CONFIGURATION,
+    ConfigurationError,
+    _model,
+    _read_text_file,
+    resolve_configuration,
+    validate_configuration,
+)
 from .ledger import _local_file, save_json
 from .orchestrator import run_council
 from .prompts import LEVEL_WORDS, ROUNDS
@@ -26,6 +49,23 @@ from .transports import PromptBudgetError, TransportError, TransportTimeoutError
 from .transports.amp import _child_environment, find_cli
 from .validation import MAX_INTAKE_ANSWER, _printable
 from .workspace import current_origin, get_home, get_runs_dir, validate_origin
+
+_SUBCOMMANDS = frozenset(
+    {
+        "run",
+        "view",
+        "setup",
+        "completions",
+        "ui",
+        "presets",
+        "roles",
+        "history",
+        "findings",
+        "report",
+        "bundle",
+        "batch",
+    }
+)
 
 
 def _say(text: str = "") -> None:
@@ -156,11 +196,12 @@ def _build_run_parser() -> argparse.ArgumentParser:
         prog="ai-council",
         description=(
             "Run a bounded, read-only multi-model engineering council. "
-            "Subcommands: run (default), view, setup, completions."
+            "Subcommands: run (default), view, setup, completions, ui, presets, "
+            "roles, history, findings, report, bundle, batch."
         ),
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    parser.add_argument("--repo", type=Path, help="Context root directory for --context files")
+    parser.add_argument("--repo", type=Path, help="Context root directory for --context or --git-diff")
     parser.add_argument("--run-dir", type=Path, help="Directory for snapshot, state, and reports")
     parser.add_argument("--resume", action="store_true", help="Resume an existing run in --run-dir")
     parser.add_argument(
@@ -188,6 +229,12 @@ def _build_run_parser() -> argparse.ArgumentParser:
     parser.add_argument("--view", action="store_true", help="Open the run's page in the browser afterwards")
     parser.add_argument("--prepare-only", action="store_true", help="Create source packs without model calls")
     parser.add_argument("--config", type=Path, help="JSON task, model and role configuration")
+    parser.add_argument("--preset", help="Saved or built-in preset name to apply")
+    parser.add_argument(
+        "--role",
+        action="append",
+        help="Compose 3 specialist role IDs (repeat --role or pass comma-separated IDs)",
+    )
     task = parser.add_mutually_exclusive_group()
     task.add_argument("--prompt", help="Task for a general-purpose council")
     task.add_argument("--prompt-file", type=Path, help="Read the task from a UTF-8 text file")
@@ -196,6 +243,18 @@ def _build_run_parser() -> argparse.ArgumentParser:
         "--context",
         action="append",
         help="Exact root-relative code/document path; requires --repo",
+    )
+    parser.add_argument(
+        "--git-diff",
+        action="store_true",
+        help="Build source snapshot from read-only local Git changes",
+    )
+    parser.add_argument("--git-base", default=None, help="Base Git ref for --git-diff (implies --git-diff)")
+    parser.add_argument("--git-head", default=None, help="Head Git ref for --git-diff (default: HEAD)")
+    parser.add_argument(
+        "--sarif",
+        action="store_true",
+        help="Also write report.sarif alongside report.md and report.json",
     )
     parser.add_argument(
         "--skip-intake",
@@ -212,8 +271,8 @@ def _build_run_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Alias for --yes",
     )
-    parser.add_argument("--call-timeout", type=float, default=300)
-    parser.add_argument("--total-timeout", type=float, default=1200)
+    parser.add_argument("--call-timeout", type=float, default=None)
+    parser.add_argument("--total-timeout", type=float, default=None)
     return parser
 
 
@@ -254,6 +313,200 @@ def _build_completions_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _build_ui_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="ai-council ui",
+        description="Start the local loopback web UI for running and browsing council reviews.",
+    )
+    parser.add_argument("--host", default="127.0.0.1", help="Loopback host address (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8765, help="TCP port to listen on (default: 8765)")
+    parser.add_argument("--runs-root", type=Path, help="Runs directory to inspect")
+    parser.add_argument("--open", action="store_true", help="Open the local web UI in the default browser")
+    return parser
+
+
+def _build_presets_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="ai-council presets",
+        description="List, inspect, save, duplicate, or delete council configuration presets.",
+    )
+    parser.add_argument(
+        "action",
+        nargs="?",
+        default="list",
+        choices=("list", "show", "save", "duplicate", "delete"),
+        help="Preset action (default: list)",
+    )
+    parser.add_argument("--name", help="Preset name for show or delete")
+    parser.add_argument("--file", type=Path, help="JSON preset file path for save")
+    parser.add_argument("--source", help="Source preset name for duplicate")
+    parser.add_argument("--target", help="Target preset name for duplicate")
+    parser.add_argument("--overwrite", action="store_true", help="Overwrite an existing user preset")
+    parser.add_argument("--json", action="store_true", help="Print JSON output")
+    return parser
+
+
+def _build_roles_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="ai-council roles",
+        description="List, inspect, save, delete, or compose specialist council roles.",
+    )
+    parser.add_argument(
+        "action",
+        nargs="?",
+        default="list",
+        choices=("list", "show", "save", "delete", "compose"),
+        help="Role action (default: list)",
+    )
+    parser.add_argument("--id", help="Role ID for show or delete")
+    parser.add_argument("--file", type=Path, help="JSON role definition file path for save")
+    parser.add_argument(
+        "--role",
+        action="append",
+        help="Specialist role ID for compose (repeat 3 times or pass comma-separated IDs)",
+    )
+    parser.add_argument("--overwrite", action="store_true", help="Overwrite an existing user role")
+    parser.add_argument("--json", action="store_true", help="Print JSON output")
+    return parser
+
+
+def _build_history_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="ai-council history",
+        description="List saved runs, compare two runs, or prepare a verified rerun.",
+    )
+    parser.add_argument(
+        "action",
+        nargs="?",
+        default="list",
+        choices=("list", "compare", "rerun"),
+        help="History action (default: list)",
+    )
+    parser.add_argument("--runs-root", type=Path, help="Runs directory to inspect")
+    parser.add_argument("--status", help="Filter listed runs by status")
+    parser.add_argument("--query", help="Filter listed runs by prompt, summary, or ID substring")
+    parser.add_argument("--model", help="Filter listed runs by configured model ID")
+    parser.add_argument("--limit", type=int, help="Maximum number of runs to display")
+    parser.add_argument("--usage", action="store_true", help="Include usage and cost summaries")
+    parser.add_argument("--left", type=Path, help="First run directory for compare")
+    parser.add_argument("--right", type=Path, help="Second run directory for compare")
+    parser.add_argument("--source-run", type=Path, help="Source run directory for rerun")
+    parser.add_argument("--target-run", type=Path, help="Target run directory for rerun")
+    parser.add_argument("--preset", help="Preset name to apply when preparing a rerun")
+    parser.add_argument("--model-override", action="append", help="Override role=provider/model for rerun")
+    parser.add_argument("--reasoning", choices=("auto", "low", "medium", "high"))
+    parser.add_argument("--transport", choices=("api", "amp"))
+    parser.add_argument("--base-url", help="Override API base URL for rerun")
+    parser.add_argument("--json", action="store_true", help="Print JSON output")
+    return parser
+
+
+def _build_findings_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="ai-council findings",
+        description="Extract, filter, and sort structured findings from a saved run.",
+    )
+    parser.add_argument("--run-dir", type=Path, required=True, help="Run directory containing state.json")
+    parser.add_argument("--severity", choices=findings.SEVERITIES, help="Filter by severity")
+    parser.add_argument("--confidence", choices=findings.CONFIDENCES, help="Filter by confidence")
+    parser.add_argument("--category", help="Filter by category")
+    parser.add_argument("--status", choices=findings.FINDING_STATUSES, help="Filter by finding status")
+    parser.add_argument(
+        "--sort",
+        default="severity",
+        choices=("severity", "confidence", "status", "category", "finding_id"),
+        help="Sort order (default: severity)",
+    )
+    parser.add_argument("--reverse", action="store_true", help="Reverse sort order")
+    parser.add_argument(
+        "--include-specialists",
+        action="store_true",
+        help="Include specialist findings in addition to coordinator recommendations",
+    )
+    parser.add_argument(
+        "--verify-citations",
+        action="store_true",
+        help="Verify citations against manifest snapshot before extracting findings",
+    )
+    parser.add_argument("--json", action="store_true", help="Print JSON output")
+    return parser
+
+
+def _build_report_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="ai-council report",
+        description="Generate machine-readable JSON, SARIF 2.1.0, or Markdown reports from a saved run.",
+    )
+    parser.add_argument("--run-dir", type=Path, required=True, help="Run directory containing state.json")
+    parser.add_argument(
+        "--format",
+        default="json",
+        choices=("json", "sarif", "md", "all"),
+        help="Report format to generate (default: json)",
+    )
+    parser.add_argument("--output", type=Path, help="Explicit output path (for single format)")
+    parser.add_argument(
+        "--include-specialists",
+        action="store_true",
+        help="Include specialist findings in JSON/SARIF output",
+    )
+    parser.add_argument("--stdout", action="store_true", help="Print generated report content to stdout")
+    return parser
+
+
+def _build_bundle_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="ai-council bundle",
+        description="Export or verify a deterministic, sanitized .zip review bundle.",
+    )
+    parser.add_argument("action", choices=("export", "verify"), help="Bundle action")
+    parser.add_argument("--run-dir", type=Path, help="Source run directory for export")
+    parser.add_argument("--bundle", type=Path, required=True, help="Path to the .zip review bundle")
+    parser.add_argument("--include-sources", action="store_true", help="Include source snapshot files")
+    parser.add_argument("--include-prompt", action="store_true", help="Include prompt text in bundle")
+    parser.add_argument("--no-state-metadata", action="store_true", help="Omit state-metadata.json")
+    parser.add_argument(
+        "--signing-key-env",
+        help="Environment variable holding HMAC-SHA256 signing key (never pass secret on CLI)",
+    )
+    parser.add_argument("--signer", help="Optional signer identifier when signing")
+    parser.add_argument("--json", action="store_true", help="Print JSON output")
+    return parser
+
+
+def _build_batch_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="ai-council batch",
+        description="Run, compare, or schedule bounded local batch reviews.",
+    )
+    parser.add_argument(
+        "action",
+        nargs="?",
+        default="run",
+        choices=(
+            "run",
+            "compare",
+            "schedule-list",
+            "schedule-save",
+            "schedule-enable",
+            "schedule-disable",
+            "schedule-run-due",
+        ),
+        help="Batch or schedule action (default: run)",
+    )
+    parser.add_argument("--spec", type=Path, help="Batch specification JSON file")
+    parser.add_argument("--runs-root", type=Path, help="Root directory for batch target runs")
+    parser.add_argument("--summary-dir", type=Path, help="Directory for batch summary outputs")
+    parser.add_argument("--retry-failed", action="store_true", help="Resume incomplete targets")
+    parser.add_argument("--yes", action="store_true", help="Accept intake recommendations without prompting")
+    parser.add_argument("--left", type=Path, help="Left batch summary JSON or directory for compare")
+    parser.add_argument("--right", type=Path, help="Right batch summary JSON or directory for compare")
+    parser.add_argument("--schedule", help="Schedule name for schedule actions")
+    parser.add_argument("--schedule-file", type=Path, help="Schedule JSON file for schedule-save")
+    parser.add_argument("--json", action="store_true", help="Print JSON output")
+    return parser
+
+
 def _silence_broken_stdout() -> None:
     try:
         stdout_fd = sys.stdout.fileno()
@@ -287,6 +540,14 @@ def _handle_completions(args: argparse.Namespace) -> int:
         "view": _build_view_parser(),
         "setup": _build_setup_parser(),
         "completions": _build_completions_parser(),
+        "ui": _build_ui_parser(),
+        "presets": _build_presets_parser(),
+        "roles": _build_roles_parser(),
+        "history": _build_history_parser(),
+        "findings": _build_findings_parser(),
+        "report": _build_report_parser(),
+        "bundle": _build_bundle_parser(),
+        "batch": _build_batch_parser(),
     }
     script = completions.render(args.shell, parsers)
     try:
@@ -299,6 +560,471 @@ def _handle_completions(args: argparse.Namespace) -> int:
             raise
         _silence_broken_stdout()
     return 0
+
+
+def _print_json(payload: object) -> None:
+    print(json.dumps(payload, indent=2, ensure_ascii=False))
+
+
+def _load_json_object_file(path: Path, label: str) -> dict:
+    raw = _read_text_file(_absolute_path(path), label)
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        raise ConfigurationError(f"{label} must contain valid JSON.") from None
+    if not isinstance(data, dict):
+        raise ConfigurationError(f"{label} must be a JSON object.")
+    return data
+
+
+def _parse_role_ids(raw_roles: list[str] | None) -> list[str]:
+    if not raw_roles:
+        return []
+    result: list[str] = []
+    for item in raw_roles:
+        for part in item.split(","):
+            stripped = part.strip()
+            if stripped:
+                result.append(stripped)
+    return result
+
+
+def _apply_model_overrides(configuration: dict, model_overrides: list[str] | None) -> dict:
+    if not model_overrides:
+        return configuration
+    updated = dict(configuration)
+    updated["models"] = dict(configuration["models"])
+    for helper in _HELPERS:
+        if helper in configuration and isinstance(configuration[helper], dict):
+            updated[helper] = dict(configuration[helper])
+    seen: set[str] = set()
+    for override in model_overrides:
+        if not isinstance(override, str) or override.count("=") != 1:
+            raise ConfigurationError("Each model override must use role=provider/model syntax.")
+        role, model_id = override.split("=", 1)
+        target = updated.get(role) if role in _HELPERS else updated["models"]
+        if target is None:
+            raise ConfigurationError(
+                f"Model override names {role}, but {role} is disabled for this run."
+            )
+        key = "model" if role in _HELPERS else role
+        if key not in target:
+            raise ConfigurationError("Model override names an unknown role; select a configured role ID.")
+        if role in seen:
+            raise ConfigurationError("Duplicate model override; supply each role only once.")
+        seen.add(role)
+        target[key] = _model(model_id)
+    return validate_configuration(updated)
+
+
+def _handle_ui(args: argparse.Namespace) -> int:
+    runs_root = _absolute_path(args.runs_root) if args.runs_root is not None else None
+    return web_ui.serve_web_ui(
+        host=args.host,
+        port=args.port,
+        runs_root=runs_root,
+        open_browser=args.open,
+    )
+
+
+def _handle_presets(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    action = args.action
+    if action == "list":
+        items = presets.list_presets()
+        if args.json:
+            _print_json(items)
+        else:
+            for item in items:
+                tag = "built-in" if item.get("builtin") else "user"
+                desc = _printable(str(item.get("description", "")))
+                print(f"{item['name']} ({tag})" + (f" - {desc}" if desc else ""))
+        return 0
+    if action == "show":
+        if not args.name:
+            parser.error("presets show requires --name")
+        item = presets.load_preset(args.name)
+        _print_json(item)
+        return 0
+    if action == "save":
+        if args.file is None:
+            parser.error("presets save requires --file")
+        data = _load_json_object_file(args.file, "Preset file")
+        if args.name:
+            data["name"] = args.name
+        saved = presets.save_preset(data, overwrite=args.overwrite)
+        if args.json:
+            _print_json({"saved": str(saved), "name": data.get("name", "")})
+        else:
+            print(f"Saved preset: {saved}")
+        return 0
+    if action == "duplicate":
+        if not args.source or not args.target:
+            parser.error("presets duplicate requires --source and --target")
+        saved = presets.duplicate_preset(args.source, args.target, overwrite=args.overwrite)
+        if args.json:
+            _print_json({"saved": str(saved), "source": args.source, "target": args.target})
+        else:
+            print(f"Duplicated preset to: {saved}")
+        return 0
+    if action == "delete":
+        if not args.name:
+            parser.error("presets delete requires --name")
+        removed = presets.delete_preset(args.name)
+        if args.json:
+            _print_json({"deleted": str(removed), "name": args.name})
+        else:
+            print(f"Deleted preset: {removed}")
+        return 0
+    parser.error(f"unknown presets action: {action}")
+    return 2
+
+
+def _handle_roles(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    action = args.action
+    if action == "list":
+        items = roles.list_roles()
+        if args.json:
+            _print_json(items)
+        else:
+            for item in items:
+                tag = "built-in" if item.get("builtin") else "user"
+                print(f"{item['id']} ({tag}) - {_printable(item.get('name', ''))} [{item.get('model', '')}]")
+        return 0
+    if action == "show":
+        if not args.id:
+            parser.error("roles show requires --id")
+        _print_json(roles.load_role(args.id))
+        return 0
+    if action == "save":
+        if args.file is None:
+            parser.error("roles save requires --file")
+        data = _load_json_object_file(args.file, "Role file")
+        if args.id:
+            data["id"] = args.id
+        saved = roles.save_role(data, overwrite=args.overwrite)
+        if args.json:
+            _print_json({"saved": str(saved), "id": data.get("id", "")})
+        else:
+            print(f"Saved role: {saved}")
+        return 0
+    if action == "delete":
+        if not args.id:
+            parser.error("roles delete requires --id")
+        removed = roles.delete_role(args.id)
+        if args.json:
+            _print_json({"deleted": str(removed), "id": args.id})
+        else:
+            print(f"Deleted role: {removed}")
+        return 0
+    if action == "compose":
+        role_ids = _parse_role_ids(args.role)
+        if len(role_ids) != 3:
+            parser.error("roles compose requires exactly 3 specialist role IDs via --role")
+        composed = roles.compose_council_roles(role_ids)
+        _print_json(composed)
+        return 0
+    parser.error(f"unknown roles action: {action}")
+    return 2
+
+
+def _handle_history(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    action = args.action
+    if action == "list":
+        runs_root = _absolute_path(args.runs_root) if args.runs_root is not None else None
+        result = history.list_runs(
+            runs_root,
+            status=args.status,
+            query=args.query,
+            model=args.model,
+            limit=args.limit,
+            include_usage=args.usage,
+        )
+        if args.json:
+            _print_json(result)
+        else:
+            runs = result["runs"]
+            if not runs:
+                print("No saved runs found.")
+            for item in runs:
+                prompt_preview = _printable(item.get("prompt", ""))[:80]
+                line = f"{item['folder']} [{item['status']}] {prompt_preview}"
+                if args.usage and isinstance(item.get("usage"), dict):
+                    tok = item["usage"].get("total_tokens")
+                    if tok is not None:
+                        line += f" ({tok} tokens)"
+                print(line)
+        return 0
+    if action == "compare":
+        if args.left is None or args.right is None:
+            parser.error("history compare requires --left and --right")
+        diff = history.compare_runs(_absolute_path(args.left), _absolute_path(args.right))
+        if args.json:
+            _print_json(diff)
+        else:
+            print(f"Left:  {diff['left']['folder']} ({diff['left']['status']})")
+            print(f"Right: {diff['right']['folder']} ({diff['right']['status']})")
+            for warning in diff["compatibility"]["warnings"]:
+                print(f"Warning: {warning}")
+            recs = diff["consensus"]["recommendations"]
+            print(
+                f"Recommendations: +{len(recs['added'])} / -{len(recs['removed'])} / "
+                f"~{len(recs['changed'])} / ={len(recs['unchanged'])}"
+            )
+        return 0
+    if action == "rerun":
+        if args.source_run is None or args.target_run is None:
+            parser.error("history rerun requires --source-run and --target-run")
+        prepared = history.prepare_rerun(
+            _absolute_path(args.source_run),
+            _absolute_path(args.target_run),
+            preset=args.preset,
+            model_overrides=args.model_override,
+            reasoning=args.reasoning,
+            transport=args.transport,
+            base_url=args.base_url,
+        )
+        if args.json:
+            _print_json(
+                {
+                    "run_dir": str(prepared["run_dir"]),
+                    "rerun_from": prepared["manifest"].get("rerun_from", {}),
+                    "configuration": prepared["configuration"],
+                }
+            )
+        else:
+            print(f"Prepared rerun: {prepared['run_dir']}")
+            print(f"Resume with: ai-council run --resume --run-dir {prepared['run_dir']}")
+        return 0
+    parser.error(f"unknown history action: {action}")
+    return 2
+
+
+def _handle_findings(args: argparse.Namespace) -> int:
+    run_dir = _absolute_path(args.run_dir)
+    state = json.loads(_local_file(run_dir, "state.json", ".json").read_text(encoding="utf-8"))
+    citation_results = None
+    manifest_file = _local_file(run_dir, "manifest.json", ".json")
+    if args.verify_citations and manifest_file.exists():
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+        citation_results = citations.verify_state_citations(run_dir, state, manifest=manifest)
+    items = findings.extract_structured_findings(
+        state,
+        citation_results=citation_results,
+        include_specialist_findings=args.include_specialists,
+    )
+    items = findings.filter_findings(
+        items,
+        severity=args.severity,
+        confidence=args.confidence,
+        category=args.category,
+        status=args.status,
+    )
+    items = findings.sort_findings(items, by=args.sort, reverse=args.reverse)
+    if args.json:
+        _print_json(items)
+    else:
+        if not items:
+            print("No findings matched.")
+        for item in items:
+            print(
+                f"[{item['severity']}/{item['confidence']}/{item['status']}] "
+                f"{item['finding_id']}: {_printable(item['title'])}"
+            )
+    return 0
+
+
+def _handle_report(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    run_dir = _absolute_path(args.run_dir)
+    state = json.loads(_local_file(run_dir, "state.json", ".json").read_text(encoding="utf-8"))
+    manifest_file = _local_file(run_dir, "manifest.json", ".json")
+    manifest = json.loads(manifest_file.read_text(encoding="utf-8")) if manifest_file.exists() else None
+    citation_results = (
+        citations.verify_state_citations(run_dir, state, manifest=manifest)
+        if manifest is not None
+        else None
+    )
+    fmt = args.format
+    if fmt == "all" and args.output is not None:
+        parser.error("--output cannot be used with --format all")
+    if fmt == "all" and args.stdout:
+        parser.error("--stdout cannot be used with --format all")
+
+    written: list[Path] = []
+    if fmt in ("json", "all"):
+        out_path = _absolute_path(args.output) if args.output is not None else None
+        path = report_json.write_json_report(
+            run_dir,
+            state,
+            output_path=out_path,
+            citation_results=citation_results,
+            manifest=manifest,
+            include_specialist_findings=args.include_specialists,
+        )
+        written.append(path)
+    if fmt in ("sarif", "all"):
+        out_path = _absolute_path(args.output) if args.output is not None else None
+        path = report_json.write_sarif_report(
+            run_dir,
+            state,
+            output_path=out_path,
+            citation_results=citation_results,
+            manifest=manifest,
+            include_specialist_findings=args.include_specialists,
+        )
+        written.append(path)
+    if fmt in ("md", "all"):
+        if args.output is not None:
+            parser.error("--output is not supported for Markdown reports; report.md is written in --run-dir")
+        path = report_md.write_report(run_dir, state, manifest=manifest)
+        written.append(path)
+
+    if args.stdout:
+        sys.stdout.write(written[0].read_text(encoding="utf-8"))
+    else:
+        for path in written:
+            print(path)
+    return 0
+
+
+def _handle_bundle(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    signing_key: str | None = None
+    if args.signing_key_env:
+        signing_key = os.environ.get(args.signing_key_env)
+        if not signing_key:
+            raise ConfigurationError(
+                f"Signing key environment variable {args.signing_key_env!r} is unset or empty."
+            )
+    bundle_path = _absolute_path(args.bundle)
+    if args.action == "export":
+        if args.run_dir is None:
+            parser.error("bundle export requires --run-dir")
+        manifest = bundles.export_bundle(
+            _absolute_path(args.run_dir),
+            bundle_path,
+            include_sources=args.include_sources,
+            include_prompt=args.include_prompt,
+            include_state_metadata=not args.no_state_metadata,
+            signing_key=signing_key,
+            signer=args.signer,
+        )
+        if args.json:
+            _print_json({"bundle": str(bundle_path), "manifest": manifest})
+        else:
+            print(f"Exported bundle: {bundle_path}")
+        return 0
+    if args.action == "verify":
+        result = bundles.verify_bundle(bundle_path, signing_key=signing_key)
+        if args.json:
+            _print_json(result)
+        else:
+            print(
+                f"Valid: {result['valid']} "
+                f"(bundle={result['bundle_integrity']}, "
+                f"snapshot={result['snapshot_integrity']}, "
+                f"signature={result['signature_status']})"
+            )
+            for err in result.get("errors", []):
+                print(f"Error: {_printable(err)}")
+        return 0 if result["valid"] else 2
+    parser.error(f"unknown bundle action: {args.action}")
+    return 2
+
+
+def _handle_batch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    action = args.action
+    if action == "run":
+        if args.spec is None:
+            parser.error("batch run requires --spec")
+        spec = _load_json_object_file(args.spec, "Batch spec")
+        runs_root = _absolute_path(args.runs_root) if args.runs_root is not None else get_runs_dir("") / "batch"
+        summary_dir = _absolute_path(args.summary_dir) if args.summary_dir is not None else None
+        ask = accept_recommendations if args.yes else console_ask
+        choose_level = None if args.yes else console_choose_level
+        summary = asyncio.run(
+            batch.run_batch(
+                spec,
+                runs_root=runs_root,
+                ask=ask,
+                choose_level=choose_level,
+                retry_failed=args.retry_failed,
+                summary_dir=summary_dir,
+            )
+        )
+        if args.json:
+            _print_json(summary)
+        else:
+            print(f"Batch summary JSON: {summary['summary_json']}")
+            print(f"Batch summary Markdown: {summary['summary_md']}")
+        counts = summary["counts"]
+        return 0 if counts["failed"] == 0 and counts["skipped_uncertain"] == 0 else 2
+    if action == "compare":
+        if args.left is None or args.right is None:
+            parser.error("batch compare requires --left and --right")
+        diff = batch.compare_runs(_absolute_path(args.left), _absolute_path(args.right))
+        if args.json:
+            _print_json(diff)
+        else:
+            print(f"Batch compare: {len(diff.get('targets', []))} target(s)")
+        return 0
+    if action == "schedule-list":
+        items = batch.list_schedules()
+        if args.json:
+            _print_json(items)
+        else:
+            for item in items:
+                state_word = "enabled" if item.get("enabled") else "disabled"
+                print(f"{item['name']} ({state_word}) every {item.get('interval_minutes')}m")
+        return 0
+    if action == "schedule-save":
+        if args.schedule_file is None:
+            parser.error("batch schedule-save requires --schedule-file")
+        data = _load_json_object_file(args.schedule_file, "Schedule file")
+        if args.schedule:
+            data["name"] = args.schedule
+        saved = batch.save_schedule(data)
+        if args.json:
+            _print_json({"saved": str(saved), "name": data.get("name", "")})
+        else:
+            print(f"Saved schedule: {saved}")
+        return 0
+    if action == "schedule-enable":
+        if not args.schedule:
+            parser.error("batch schedule-enable requires --schedule")
+        path = batch.enable_schedule(args.schedule)
+        print(f"Enabled schedule: {path}")
+        return 0
+    if action == "schedule-disable":
+        if not args.schedule:
+            parser.error("batch schedule-disable requires --schedule")
+        path = batch.disable_schedule(args.schedule)
+        print(f"Disabled schedule: {path}")
+        return 0
+    if action == "schedule-run-due":
+        runs_root = _absolute_path(args.runs_root) if args.runs_root is not None else get_runs_dir("") / "batch"
+        due = [item for item in batch.list_schedules() if item.get("enabled") and batch.is_schedule_due(item)]
+        ask = accept_recommendations if args.yes else console_ask
+        choose_level = None if args.yes else console_choose_level
+        summaries = []
+        for sched in due:
+            spec = batch.load_batch_spec(Path(sched["spec_path"]))
+            summary = asyncio.run(
+                batch.run_batch(
+                    spec,
+                    runs_root=runs_root,
+                    ask=ask,
+                    choose_level=choose_level,
+                    retry_failed=args.retry_failed,
+                )
+            )
+            batch.record_schedule_run(sched["name"], summary=summary)
+            summaries.append({"schedule": sched["name"], "summary": summary})
+        if args.json:
+            _print_json({"executed": len(summaries), "runs": summaries})
+        else:
+            print(f"Executed {len(summaries)} due schedule(s).")
+        return 0
+    parser.error(f"unknown batch action: {action}")
+    return 2
 
 
 def _handle_view(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
@@ -377,21 +1103,33 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
         parser.error("--follow-up asks about a finished run: add --resume and that run's --run-dir")
 
     accept_recs = bool(args.yes or args.accept_recommendations)
+    preset_max_iterations: int | None = None
+    preset_call_timeout: float | None = None
+    preset_total_timeout: float | None = None
+
     if args.resume:
         if args.run_dir is None:
             parser.error("--resume requires --run-dir")
-        if args.skip_intake or any(
-            value is not None
-            for value in (
-                args.config,
-                args.prompt,
-                args.prompt_file,
-                args.model,
-                args.context,
-                args.repo,
-                args.reasoning,
-                args.transport,
-                args.base_url,
+        if (
+            args.skip_intake
+            or args.git_diff
+            or any(
+                value is not None
+                for value in (
+                    args.config,
+                    args.preset,
+                    args.role,
+                    args.prompt,
+                    args.prompt_file,
+                    args.model,
+                    args.context,
+                    args.repo,
+                    args.reasoning,
+                    args.transport,
+                    args.base_url,
+                    args.git_base,
+                    args.git_head,
+                )
             )
         ):
             parser.error(
@@ -411,25 +1149,69 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
         else:
             origin = manifest.get("amp_url", "")
     else:
-        configuration = resolve_configuration(
-            args.config,
-            prompt=args.prompt,
-            prompt_file=args.prompt_file,
-            model_overrides=args.model,
-            context_files=args.context,
-            intake=not args.skip_intake,
-            reasoning=args.reasoning,
-            transport=args.transport,
-            base_url=args.base_url,
-            run_defaults=True,
-        )
+        if args.preset is not None and args.config is not None:
+            parser.error("--preset cannot be combined with --config")
+
+        role_definitions: dict[str, dict] | None = None
+        if args.preset is not None:
+            prompt_text = args.prompt
+            if args.prompt_file is not None:
+                prompt_text = _read_text_file(_absolute_path(args.prompt_file), "Prompt file")
+            if prompt_text is None:
+                parser.error("--preset requires --prompt or --prompt-file")
+            applied = presets.apply_preset(
+                args.preset,
+                prompt=prompt_text,
+                model_overrides=None if args.role else args.model,
+                context_files=args.context,
+                intake=False if args.skip_intake else None,
+                reasoning=args.reasoning,
+                transport=args.transport,
+                base_url=args.base_url,
+                max_iterations=args.max_iterations,
+                call_timeout=args.call_timeout,
+                total_timeout=args.total_timeout,
+                run_defaults=True,
+            )
+            configuration = applied["configuration"]
+            preset_max_iterations = applied["max_iterations"]
+            preset_call_timeout = applied["call_timeout"]
+            preset_total_timeout = applied["total_timeout"]
+        else:
+            configuration = resolve_configuration(
+                args.config,
+                prompt=args.prompt,
+                prompt_file=args.prompt_file,
+                model_overrides=None if args.role else args.model,
+                context_files=args.context,
+                intake=not args.skip_intake,
+                reasoning=args.reasoning,
+                transport=args.transport,
+                base_url=args.base_url,
+                run_defaults=True,
+            )
+
+        if args.role:
+            role_ids = _parse_role_ids(args.role)
+            composed = roles.compose_council_roles(
+                role_ids,
+                coordinator_model=configuration["models"].get("coordinator"),
+                coordinator_instructions=configuration["roles"].get("coordinator"),
+            )
+            configuration = validate_configuration(
+                {**configuration, "models": composed["models"], "roles": composed["roles"]}
+            )
+            configuration = _apply_model_overrides(configuration, args.model)
+            role_definitions = composed["role_definitions"]
+
         level = configuration.get("reasoning")
-        if level is None and (args.max_iterations == 1 or args.reasoning is not None):
+        max_iter_check = args.max_iterations if args.max_iterations is not None else preset_max_iterations
+        if level is None and (max_iter_check == 1 or args.reasoning is not None):
             parser.error("Reasoning levels and a maximum loop count of 1 need a custom task; use --prompt")
-        if level in ROUNDS and ROUNDS[level] > (args.max_iterations or 3):
+        if level in ROUNDS and ROUNDS[level] > (max_iter_check or 3):
             parser.error(
                 f"--reasoning {level} needs {ROUNDS[level]} rounds, more than "
-                f"--max-iterations {args.max_iterations}"
+                f"--max-iterations {max_iter_check}"
             )
         if (
             "intake" in configuration
@@ -442,7 +1224,11 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
                 "none. Add --yes to use its recommended answers as stated assumptions, "
                 "or --skip-intake to run without the intake."
             )
-        if configuration["context_files"] and args.repo is None:
+
+        use_git_diff = bool(args.git_diff or args.git_base is not None or args.git_head is not None)
+        if use_git_diff and configuration["context_files"]:
+            parser.error("--git-diff cannot be combined with --context paths")
+        if not use_git_diff and configuration["context_files"] and args.repo is None:
             parser.error("--repo is required as the context root when context files are selected")
 
         origin = ""
@@ -461,11 +1247,32 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
             run_dir = _absolute_path(runs_root / f"run-{stamp}-{uuid.uuid4().hex[:6]}")
 
         default_root = Path.home() if Path.home().is_dir() else Path(tempfile.gettempdir())
-        root = args.repo if args.repo is not None else default_root
-        roles = tuple(role for role in configuration["models"] if role != "coordinator")
-        manifest = build_context_pack(root, run_dir, configuration["context_files"], roles)
+        role_names = tuple(role for role in configuration["models"] if role != "coordinator")
+        if use_git_diff:
+            git_repo = args.repo if args.repo is not None else Path.cwd()
+            manifest, review = git_diff.build_git_context_pack(
+                git_repo,
+                run_dir,
+                role_names,
+                base=args.git_base,
+                head=args.git_head or "HEAD",
+            )
+            configuration = batch._append_git_diff_prompt(configuration, review)
+            configuration["context_files"] = list(manifest["context_paths"])
+            configuration = validate_configuration(configuration)
+            manifest["git_review"] = {
+                key: review[key]
+                for key in ("repo_root", "base", "head", "included_files", "skipped_files", "truncated")
+                if key in review
+            }
+        else:
+            root = args.repo if args.repo is not None else default_root
+            manifest = build_context_pack(root, run_dir, configuration["context_files"], role_names)
+
         if origin:
             manifest["amp_url"] = origin
+        if role_definitions is not None:
+            manifest["role_definitions"] = role_definitions
         manifest["council_config"] = configuration
         save_json(run_dir / "manifest.json", manifest)
 
@@ -476,7 +1283,7 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
 
     transport = build_transport(configuration, origin=origin)
     saved = args.resume and (run_dir / "state.json").exists()
-    max_iterations = args.max_iterations
+    max_iterations = args.max_iterations if args.max_iterations is not None else preset_max_iterations
     if max_iterations is None:
         max_iterations = (
             json.loads(_local_file(run_dir, "state.json", ".json").read_text(encoding="utf-8"))[
@@ -487,6 +1294,16 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
             if "reasoning" in configuration
             else 2
         )
+    call_timeout = (
+        args.call_timeout
+        if args.call_timeout is not None
+        else (preset_call_timeout if preset_call_timeout is not None else 300.0)
+    )
+    total_timeout = (
+        args.total_timeout
+        if args.total_timeout is not None
+        else (preset_total_timeout if preset_total_timeout is not None else 1200.0)
+    )
 
     state = asyncio.run(
         run_council(
@@ -497,8 +1314,8 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
             choose_level=None if accept_recs else console_choose_level,
             follow_up=args.follow_up,
             max_iterations=max_iterations,
-            call_timeout=args.call_timeout,
-            total_timeout=args.total_timeout,
+            call_timeout=call_timeout,
+            total_timeout=total_timeout,
             resume=saved,
         )
     )
@@ -511,6 +1328,9 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
                 "start a new run for it."
             )
     print("Report: " + str(run_dir / "report.md"))
+    if args.sarif:
+        sarif_path = report_json.write_sarif_report(run_dir, state, manifest=manifest)
+        print("SARIF: " + str(sarif_path))
     report_origin = origin if configuration.get("transport") == "amp" else ""
     show_pages(run_dir, args.view, amp_url=report_origin)
     if args.follow_up is not None:
@@ -519,9 +1339,9 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Unified CLI entrypoint for ``ai-council`` (``run``, ``view``, ``setup``, ``completions`` and top-level flags)."""
+    """Unified CLI entrypoint for ``ai-council`` and all council subcommands."""
     tokens = list(sys.argv[1:] if argv is None else argv)
-    subcommand = tokens[0] if tokens and tokens[0] in {"run", "view", "setup", "completions"} else ""
+    subcommand = tokens[0] if tokens and tokens[0] in _SUBCOMMANDS else ""
 
     try:
         if subcommand == "completions":
@@ -534,6 +1354,38 @@ def main(argv: list[str] | None = None) -> int:
             parser = _build_setup_parser()
             args = parser.parse_args(tokens[1:])
             return _handle_setup(args)
+        if subcommand == "ui":
+            parser = _build_ui_parser()
+            args = parser.parse_args(tokens[1:])
+            return _handle_ui(args)
+        if subcommand == "presets":
+            parser = _build_presets_parser()
+            args = parser.parse_args(tokens[1:])
+            return _handle_presets(args, parser)
+        if subcommand == "roles":
+            parser = _build_roles_parser()
+            args = parser.parse_args(tokens[1:])
+            return _handle_roles(args, parser)
+        if subcommand == "history":
+            parser = _build_history_parser()
+            args = parser.parse_args(tokens[1:])
+            return _handle_history(args, parser)
+        if subcommand == "findings":
+            parser = _build_findings_parser()
+            args = parser.parse_args(tokens[1:])
+            return _handle_findings(args)
+        if subcommand == "report":
+            parser = _build_report_parser()
+            args = parser.parse_args(tokens[1:])
+            return _handle_report(args, parser)
+        if subcommand == "bundle":
+            parser = _build_bundle_parser()
+            args = parser.parse_args(tokens[1:])
+            return _handle_bundle(args, parser)
+        if subcommand == "batch":
+            parser = _build_batch_parser()
+            args = parser.parse_args(tokens[1:])
+            return _handle_batch(args, parser)
 
         parser = _build_run_parser()
         run_tokens = tokens[1:] if subcommand == "run" else tokens
@@ -548,13 +1400,14 @@ def main(argv: list[str] | None = None) -> int:
         TransportError,
         TransportTimeoutError,
         PromptBudgetError,
+        bundles.BundleError,
     ) as error:
         print(f"Council blocked ({type(error).__name__}): {error}", file=sys.stderr)
         return 2
     except ValueError as error:
         detail = (
             str(error)
-            if subcommand in {"setup", "view"}
+            if subcommand not in {"", "run"}
             else "Inspect the local state and safe diagnostics."
         )
         print(f"Council blocked ({type(error).__name__}): {detail}", file=sys.stderr)

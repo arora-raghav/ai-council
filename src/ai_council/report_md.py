@@ -6,8 +6,11 @@ import re
 from contextlib import suppress
 from pathlib import Path
 
+from .citations import verify_state_citations
 from .config import DEFAULT_CONFIGURATION
+from .findings import extract_structured_findings
 from .prompts import LEVEL_WORDS
+from .usage import summarize_run_usage
 from .validation import ANSWER_SOURCES
 
 _UNSAFE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
@@ -59,7 +62,31 @@ def _objects(value: dict, key: str) -> list[dict]:
     return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
 
 
-def write_report(run_dir: Path, state: dict, amp_url: str = "") -> Path:
+def _safe_citation_results(run_dir: Path, state: dict, manifest: dict | None) -> dict | None:
+    if manifest is None and not (run_dir / "manifest.json").is_file():
+        return None
+    try:
+        return verify_state_citations(run_dir, state, manifest=manifest)
+    except Exception:  # noqa: BLE001 - partial/synthetic states must still render report.md
+        return None
+
+
+def _safe_usage_summary(run_dir: Path, state: dict) -> dict | None:
+    if not isinstance(state.get("operations"), dict) or not state["operations"]:
+        return None
+    try:
+        return summarize_run_usage(run_dir, state=state)
+    except Exception:  # noqa: BLE001 - partial/synthetic states must still render report.md
+        return None
+
+
+def write_report(
+    run_dir: Path,
+    state: dict,
+    amp_url: str = "",
+    *,
+    manifest: dict | None = None,
+) -> Path:
     """Render ``report.md`` inside ``run_dir`` from ``state`` and return its path."""
     configuration = state.get("configuration", DEFAULT_CONFIGURATION)
     origin = amp_url.strip().rstrip("/") if isinstance(amp_url, str) and amp_url.strip() else ""
@@ -222,12 +249,35 @@ def write_report(run_dir: Path, state: dict, amp_url: str = "") -> Path:
         "",
         _md_inline(final.get("summary")) or "No completed synthesis yet.",
     ]
-    for item in _objects(final, "recommendations"):
+    citation_results = _safe_citation_results(run_dir, state, manifest)
+    structured_findings = extract_structured_findings(state, citation_results=citation_results)
+    structured_by_idx = {idx: entry for idx, entry in enumerate(structured_findings)}
+    rec_citations = (
+        citation_results.get("recommendations", [])
+        if isinstance(citation_results, dict) and isinstance(citation_results.get("recommendations"), list)
+        else []
+    )
+    for idx, item in enumerate(_objects(final, "recommendations")):
+        structured = structured_by_idx.get(idx, {})
         lines += [
             "",
             f"### {_md_inline(item.get('finding_id', '?'))}: {_md_inline(item.get('title', ''))}",
             "",
             f"Decision: {_md_inline(item.get('decision', '?'))}",
+        ]
+        meta_parts: list[str] = []
+        for label, key in (
+            ("Status", "status"),
+            ("Severity", "severity"),
+            ("Confidence", "confidence"),
+            ("Category", "category"),
+        ):
+            val = structured.get(key)
+            if isinstance(val, str) and val and val != "unspecified" and not (key == "category" and val == "general"):
+                meta_parts.append(f"{label}: {_md_inline(val)}")
+        if meta_parts:
+            lines.append(" · ".join(meta_parts))
+        lines += [
             "",
             _md_inline(item.get("rationale", "")),
         ]
@@ -236,10 +286,22 @@ def write_report(run_dir: Path, state: dict, amp_url: str = "") -> Path:
             if isinstance(item.get(field), list):
                 lines += [f"- {_md_inline(value)}" for value in item[field]]
         lines += ["", "Evidence:"]
-        for citation in _objects(item, "evidence"):
-            lines.append(
-                f"- `{_md_code(citation.get('path'))}:{citation.get('start_line')}-{citation.get('end_line')}`"
-            )
+        item_verifications = rec_citations[idx] if idx < len(rec_citations) and isinstance(rec_citations[idx], list) else []
+        for ev_idx, citation in enumerate(_objects(item, "evidence")):
+            base_ref = f"`{_md_code(citation.get('path'))}:{citation.get('start_line')}-{citation.get('end_line')}`"
+            if ev_idx < len(item_verifications) and isinstance(item_verifications[ev_idx], dict):
+                ver = item_verifications[ev_idx]
+                ver_status = _md_inline(ver.get("status", ""))
+                ver_reason = _md_inline(ver.get("reason", ""))
+                if ver_status == "exact":
+                    lines.append(f"- {base_ref} (verified: exact)")
+                elif ver_status:
+                    suffix = f" ({ver_status}: {ver_reason})" if ver_reason else f" ({ver_status})"
+                    lines.append(f"- {base_ref}{suffix}")
+                else:
+                    lines.append(f"- {base_ref}")
+            else:
+                lines.append(f"- {base_ref}")
 
     lines += ["", "## Remaining uncertainties", ""]
     if isinstance(final.get("unresolved"), list):
@@ -294,10 +356,42 @@ def write_report(run_dir: Path, state: dict, amp_url: str = "") -> Path:
         if configuration.get("context_files"):
             lines.append("- Passed: exact citations against the selected context snapshot.")
 
+    if isinstance(citation_results, dict):
+        csum = citation_results.get("summary")
+        if isinstance(csum, dict) and csum.get("total", 0) > 0:
+            lines.append(
+                "- Citations verified against snapshot: "
+                f"{csum.get('exact', 0)} exact, "
+                f"{csum.get('approximate', 0)} approximate, "
+                f"{csum.get('missing', 0)} missing, "
+                f"{csum.get('stale', 0)} stale, "
+                f"{csum.get('invalid', 0)} invalid."
+            )
+
     lines += [
         "",
         f"Model calls recorded: {len(operations)}. Analysis iterations recorded: {len(iterations)}.",
     ]
+    usage_summary = _safe_usage_summary(run_dir, state)
+    if isinstance(usage_summary, dict):
+        totals = usage_summary.get("totals", {})
+        parts: list[str] = []
+        if totals.get("total_tokens") is not None:
+            in_tok = totals.get("input_tokens")
+            out_tok = totals.get("output_tokens")
+            if in_tok is not None and out_tok is not None:
+                parts.append(f"{totals['total_tokens']} tokens ({in_tok} in / {out_tok} out)")
+            else:
+                parts.append(f"{totals['total_tokens']} tokens")
+        if totals.get("total_duration_ms") is not None:
+            parts.append(f"duration {totals['total_duration_ms']} ms")
+        if totals.get("estimated_cost_usd") is not None:
+            parts.append(f"est. cost ${totals['estimated_cost_usd']:.4f}")
+        if parts:
+            avail = _md_inline(totals.get("usage_availability", "partial"))
+            lines.append(
+                f"Usage & latency ({avail}; estimated): " + ", ".join(parts) + "."
+            )
     if state.get("diagnostic_turns"):
         lines += [
             "",

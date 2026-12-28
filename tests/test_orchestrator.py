@@ -1242,3 +1242,22 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         null_report = write_report(self.run_dir, null_helper_state, amp_url="").read_text(encoding="utf-8")
         self.assertIn("The intake has not assessed the task yet.", null_report)
         self.assertIn("Noted.", null_report)
+
+    async def test_run_council_also_writes_report_json_and_verifies_citations(self) -> None:
+        manifest = self.leveled_manifest("low")
+        calls, _shown, transport = self.leveled_transport()
+        state = await run_council(
+            self.run_dir,
+            manifest,
+            transport=transport,
+            max_iterations=1,
+        )
+        self.assertEqual("complete", state["status"])
+        self.assertTrue(calls)
+        json_path = self.run_dir / "report.json"
+        self.assertTrue(json_path.is_file())
+        payload = json.loads(json_path.read_text(encoding="utf-8"))
+        self.assertEqual("ai-council-report-v1", payload["schema_version"])
+        self.assertEqual("complete", payload["status"])
+        self.assertIn("citations", payload)
+        self.assertIn("findings", payload)
