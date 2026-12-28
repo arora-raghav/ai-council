@@ -21,6 +21,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
+from .citations import verify_state_citations
+from .usage import summarize_run_usage
 from .workspace import current_origin, get_runs_dir, validate_origin
 
 _THREAD_ID = re.compile(r"T-[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
@@ -659,27 +661,85 @@ def _follow_up_section(state: dict) -> str:
     return f"<section>\n<h2>Follow-up questions</h2>\n<dl>\n{body}\n</dl>\n</section>"
 
 
-def _recommendations(coordinator: dict) -> str:
+_CITATION_TONE = {
+    "exact": ("Exact citation", "ok"),
+    "approximate": ("Approximate citation", "warn"),
+    "missing": ("Missing citation", "bad"),
+    "stale": ("Stale citation", "bad"),
+    "invalid": ("Invalid citation", "bad"),
+}
+
+
+def _safe_citation_results(run_dir: Path, state: dict) -> dict | None:
+    manifest_path = run_dir / "manifest.json"
+    if not manifest_path.is_file():
+        return None
+    try:
+        return verify_state_citations(run_dir, state)
+    except Exception:  # noqa: BLE001 - damaged manifests must not break static view
+        return None
+
+
+def _safe_usage_summary(run_dir: Path, state: dict) -> dict | None:
+    if not isinstance(state.get("operations"), dict) or not state["operations"]:
+        return None
+    try:
+        return summarize_run_usage(run_dir, state=state)
+    except Exception:  # noqa: BLE001 - damaged operations must not break static view
+        return None
+
+
+def _recommendations(coordinator: dict, citation_results: dict | None = None) -> str:
+    rec_citations = (
+        citation_results.get("recommendations", [])
+        if isinstance(citation_results, dict) and isinstance(citation_results.get("recommendations"), list)
+        else []
+    )
     items = []
-    for item in _list(coordinator.get("recommendations")):
-        item = _dict(item)
+    for idx, raw_item in enumerate(_list(coordinator.get("recommendations"))):
+        item = _dict(raw_item)
         title = _one_line(item.get("title"))
         rationale = _text(item.get("rationale"))
         if not title and not rationale:
             continue
         decision = _DECISION.get(_text(item.get("decision")).lower())
-        rows = [
-            (
-                f"<div>{_badge(*decision) + ' ' if decision else ''}"
-                f"<strong>{_inline(title or '(untitled)')}</strong></div>"
-            )
-        ]
+        badges = []
+        if decision:
+            badges.append(_badge(*decision))
+        for field in ("severity", "confidence"):
+            val = _one_line(item.get(field)).lower()
+            if val in ("critical", "high", "medium", "low"):
+                tone = "bad" if val == "critical" else "warn" if val == "high" else "info"
+                badges.append(_badge(f"{field}: {val}", tone))
+        prefix = " ".join(badges) + " " if badges else ""
+        rows = [f"<div>{prefix}<strong>{_inline(title or '(untitled)')}</strong></div>"]
         if rationale:
             rows.append(f"<div>{_inline(_one_line(rationale))}</div>")
         for label, key in (("Risks", "risks"), ("How to check", "validation")):
             lines = _lines(item.get(key))
             if lines:
                 rows.append(f'<div><span class="k">{label}:</span></div>' + _bullets(lines))
+        ev_items = _list(item.get("evidence"))
+        item_ver = rec_citations[idx] if idx < len(rec_citations) and isinstance(rec_citations[idx], list) else []
+        if ev_items:
+            ev_rows: list[str] = []
+            for ev_idx, raw_ev in enumerate(ev_items):
+                ev = _dict(raw_ev)
+                path = _one_line(ev.get("path"))
+                start = ev.get("start_line")
+                end = ev.get("end_line")
+                if not path and not isinstance(start, int):
+                    continue
+                loc = f"{path}:{start}-{end}" if isinstance(start, int) and isinstance(end, int) else path
+                ver = item_ver[ev_idx] if ev_idx < len(item_ver) and isinstance(item_ver[ev_idx], dict) else None
+                badge_html = ""
+                if ver is not None:
+                    st = _one_line(ver.get("status")).lower()
+                    words, tone = _CITATION_TONE.get(st, ("Unverified", "info"))
+                    badge_html = " " + _badge(words, tone)
+                ev_rows.append(f"<li><code>{html.escape(loc)}</code>{badge_html}</li>")
+            if ev_rows:
+                rows.append('<div><span class="k">Evidence:</span></div><ul>\n' + "\n".join(ev_rows) + "\n</ul>")
         items.append("<li>" + "".join(rows) + "</li>")
     return '<ul class="tight">\n' + "\n".join(items) + "\n</ul>" if items else ""
 
@@ -719,26 +779,74 @@ def _participants(state: dict, amp_url: str = "") -> str:
     return "<ul>\n" + "\n".join(items) + "\n</ul>" if items else ""
 
 
-def _collapsed(state: dict, amp_url: str = "") -> str:
+def _usage_section(usage_summary: dict | None) -> str:
+    if not isinstance(usage_summary, dict):
+        return ""
+    totals = _dict(usage_summary.get("totals"))
+    if (
+        totals.get("usage_availability") == "unavailable"
+        and totals.get("latency_availability") == "unavailable"
+        and totals.get("cost_availability") == "unavailable"
+    ):
+        return ""
+    rows: list[str] = []
+    if totals.get("total_tokens") is not None:
+        tok_detail = str(totals["total_tokens"])
+        if totals.get("input_tokens") is not None and totals.get("output_tokens") is not None:
+            tok_detail += f" ({totals['input_tokens']} in / {totals['output_tokens']} out)"
+        rows.append(f"<li><span class=\"k\">Tokens:</span> {html.escape(tok_detail)}</li>")
+    if totals.get("total_duration_ms") is not None:
+        rows.append(f"<li><span class=\"k\">Duration:</span> {totals['total_duration_ms']} ms</li>")
+    if totals.get("estimated_cost_usd") is not None:
+        rows.append(
+            f"<li><span class=\"k\">Estimated cost:</span> ${totals['estimated_cost_usd']:.4f} "
+            f"({html.escape(_one_line(totals.get('cost_availability', 'estimated')))})</li>"
+        )
+    if not rows:
+        return ""
+    note = html.escape(_one_line(usage_summary.get("pricing_source", "")) or "Estimated from local records.")
+    return "<ul>\n" + "\n".join(rows) + f"\n</ul>\n<p class=\"note\">{note}</p>"
+
+
+def _collapsed(
+    state: dict,
+    amp_url: str = "",
+    *,
+    citation_results: dict | None = None,
+    usage_summary: dict | None = None,
+) -> str:
     coordinator = _dict(state.get("coordinator"))
     answer = _text(coordinator.get("answer"))
     unresolved = _lines(coordinator.get("unresolved"))
     blocks = (
         ("Full answer", _markdown(answer) if answer else ""),
-        ("Recommendations", _recommendations(coordinator)),
+        ("Recommendations", _recommendations(coordinator, citation_results=citation_results)),
         ("Still uncertain", _bullets(unresolved) if unresolved else ""),
         ("Who took part", _participants(state, amp_url=amp_url)),
+        ("Usage & cost estimate", _usage_section(usage_summary)),
     )
     return "\n".join(
         f"<details>\n<summary>{title}</summary>\n{body}\n</details>" for title, body in blocks if body
     )
 
 
-def _footer(state: dict) -> str:
+def _footer(state: dict, *, citation_results: dict | None = None) -> str:
     out = [
         "<footer>",
         "<p>This is a reasoned answer from AI models. It has not been independently verified.</p>",
     ]
+    if isinstance(citation_results, dict):
+        csum = _dict(citation_results.get("summary"))
+        total = csum.get("total", 0)
+        if isinstance(total, int) and total > 0:
+            out.append(
+                '<p class="note">Citations verified against snapshot: '
+                f"{csum.get('exact', 0)} exact, "
+                f"{csum.get('approximate', 0)} approximate, "
+                f"{csum.get('missing', 0)} missing, "
+                f"{csum.get('stale', 0)} stale, "
+                f"{csum.get('invalid', 0)} invalid.</p>"
+            )
     errors = _lines(state.get("verification_errors"))
     if errors:
         count = "1 check did not pass" if len(errors) == 1 else f"{len(errors)} checks did not pass"
@@ -752,7 +860,14 @@ def _footer(state: dict) -> str:
     return "\n".join(out)
 
 
-def _run_page(state: dict, entry: _Entry, amp_url: str = "") -> str:
+def _run_page(
+    state: dict,
+    entry: _Entry,
+    amp_url: str = "",
+    *,
+    citation_results: dict | None = None,
+    usage_summary: dict | None = None,
+) -> str:
     parts = (
         _header(state, entry),
         _plain_section(state, entry.status),
@@ -760,8 +875,13 @@ def _run_page(state: dict, entry: _Entry, amp_url: str = "") -> str:
         _advocate_section(state),
         _intake_section(state),
         _follow_up_section(state),
-        _collapsed(state, amp_url=amp_url),
-        _footer(state),
+        _collapsed(
+            state,
+            amp_url=amp_url,
+            citation_results=citation_results,
+            usage_summary=usage_summary,
+        ),
+        _footer(state, citation_results=citation_results),
     )
     title = entry.question or f"Council run {entry.folder}"
     return _page(title, "\n".join(part for part in parts if part))
@@ -885,8 +1005,19 @@ def render_run(run_dir: Path, amp_url: str = "") -> Path:
     run_dir = Path(run_dir)
     origin = _resolve_amp_url(amp_url)
     state = _load_state(run_dir)
+    citation_results = _safe_citation_results(run_dir, state)
+    usage_summary = _safe_usage_summary(run_dir, state)
     target = run_dir / "report.html"
-    _write_text(target, _run_page(state, _entry(run_dir, state), amp_url=origin))
+    _write_text(
+        target,
+        _run_page(
+            state,
+            _entry(run_dir, state),
+            amp_url=origin,
+            citation_results=citation_results,
+            usage_summary=usage_summary,
+        ),
+    )
     return target
 
 

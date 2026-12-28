@@ -33,6 +33,7 @@ from .prompts import (
     intake_clarifications,
     intake_prompt,
 )
+from .report_json import write_json_report
 from .report_md import write_report
 from .transports.base import LLMTransport, TransportRequest
 from .validation import (
@@ -174,6 +175,14 @@ async def run_council(
         amp_url_for_report = (
             "" if configuration.get("transport") == "api" else state.get("amp_url", "")
         )
+
+        def write_reports(*, ignore_json_error: bool = False) -> None:
+            write_report(ledger.run_dir, state, amp_url=amp_url_for_report, manifest=manifest)
+            try:
+                write_json_report(ledger.run_dir, state, manifest=manifest)
+            except Exception:
+                if not ignore_json_error:
+                    raise
         try:
             packs = {
                 role: _local_file(ledger.run_dir, manifest["packs"][role], ".txt").read_text(
@@ -351,7 +360,7 @@ async def run_council(
                 if not usable:
                     entries[-1]["error"] = "The coordinator's reply could not be used."
                 ledger.save()
-                write_report(ledger.run_dir, state, amp_url=amp_url_for_report)
+                write_reports()
                 return state
 
             if follow_up is not None:
@@ -579,7 +588,7 @@ async def run_council(
                     kept, errors = check_objections(reply)
                     state["advocate"] = {"objections": kept, "errors": errors}
                     ledger.save()
-                write_report(ledger.run_dir, state, amp_url=amp_url_for_report)
+                write_reports()
                 questions = synthesis.get("next_questions")
                 feedback = issues + (
                     [q for q in questions if _text(q)] if isinstance(questions, list) else []
@@ -639,7 +648,7 @@ async def run_council(
                         ],
                     }
                 ledger.save()
-                write_report(ledger.run_dir, state, amp_url=amp_url_for_report)
+                write_reports()
             print(
                 "<promise>COMPLETE</promise>"
                 if state["status"] == "complete"
@@ -651,5 +660,5 @@ async def run_council(
             # A finished run keeps its result when a later follow-up or rewrite fails.
             if "finished_at" not in state and follow_up is None:
                 ledger.mark_blocked(type(exc).__name__)
-                write_report(ledger.run_dir, state, amp_url=amp_url_for_report)
+                write_reports(ignore_json_error=True)
             raise

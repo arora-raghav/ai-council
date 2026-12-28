@@ -479,3 +479,374 @@ class CliTests(unittest.TestCase):
             self.assertIn("Decision log:", out.getvalue())
             self.assertTrue((runs_root / "index.html").is_file())
             self.assertTrue((runs_root / "decisions.md").is_file())
+
+    def test_completions_include_new_subcommands_and_flags(self) -> None:
+        for shell in ("bash", "zsh", "fish"):
+            stdout = io.StringIO()
+            with self.subTest(shell=shell), contextlib.redirect_stdout(stdout):
+                self.assertEqual(0, cli.main(["completions", shell]))
+            script = stdout.getvalue()
+            for token in (
+                "ui",
+                "presets",
+                "roles",
+                "history",
+                "findings",
+                "report",
+                "bundle",
+                "batch",
+                "git-diff",
+                "preset",
+                "sarif",
+            ):
+                self.assertIn(token, script)
+
+    def test_run_with_preset_role_and_git_diff_prepare_only(self) -> None:
+        repo = self.root / "git-repo"
+        repo.mkdir()
+        subprocess.run(["git", "init"], cwd=repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.name", "Test User"], cwd=repo, check=True)
+        target = repo / "app.py"
+        target.write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+        subprocess.run(["git", "add", "app.py"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, stdout=subprocess.DEVNULL)
+        target.write_text("def add(a, b):\n    return a + b + 1\n", encoding="utf-8")
+
+        run_dir = self.root / "git-preset-run"
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            rc = cli.main(
+                [
+                    "run",
+                    "--prompt",
+                    "Review git change",
+                    "--preset",
+                    "code-review",
+                    "--role",
+                    "security_reviewer,performance_reviewer,code_maintainer",
+                    "--repo",
+                    str(repo),
+                    "--git-diff",
+                    "--prepare-only",
+                    "--run-dir",
+                    str(run_dir),
+                ]
+            )
+        self.assertEqual(0, rc)
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(["app.py"], manifest["context_paths"])
+        self.assertIn("security_reviewer", manifest["council_config"]["models"])
+        self.assertIn("security_reviewer", manifest["role_definitions"])
+        self.assertIn("Git diff target", manifest["council_config"]["prompt"])
+
+    def test_live_run_writes_report_json_and_sarif_when_requested(self) -> None:
+        run_dir = self.root / "sarif-run"
+        roles = ("analyst", "critic", "practical")
+
+        class FakeTransport:
+            async def invoke(self, request: TransportRequest) -> TransportResponse:
+                assert request.request_id is not None
+                name = request.request_id.rsplit(":", 1)[1]
+                role = "coordinator" if name == "brief" else name.split("-", 2)[2]
+                tid = "T-" + str(uuid.uuid5(uuid.NAMESPACE_DNS, role))
+                if request.on_thread is not None:
+                    request.on_thread(tid)
+                if name == "brief":
+                    payload: dict = {"ready": True}
+                elif role == "coordinator":
+                    payload = {
+                        "verification_status": "reasoned_only",
+                        "complete": True,
+                        "summary": "Fix bounds check.",
+                        "answer": "Clamp input before indexing.",
+                        "unresolved": [],
+                        "next_questions": [],
+                        "recommendations": [
+                            {
+                                "finding_id": f"{r}-1",
+                                "title": f"Bounds check ({r})",
+                                "decision": "propose",
+                                "rationale": "Prevents OOB access.",
+                                "risks": ["Negligible overhead"],
+                                "validation": ["Add unit test"],
+                                "evidence": [],
+                            }
+                            for r in roles
+                        ],
+                    }
+                else:
+                    payload = {
+                        "verification_status": "reasoned_only",
+                        "summary": f"{role} summary",
+                        "findings": [
+                            {
+                                "id": f"{role}-1",
+                                "title": f"{role} title",
+                                "analysis": "Analysis.",
+                                "proposal": "Proposal.",
+                                "rationale": "Rationale.",
+                                "risks": ["Risk"],
+                                "validation": ["Validate"],
+                                "evidence": [],
+                            }
+                        ],
+                        "peer_responses": [],
+                    }
+                return TransportResponse(thread_id=tid, model=request.model, text=json.dumps(payload))
+
+        with (
+            patch("ai_council.cli.build_transport", return_value=FakeTransport()),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            rc = cli.main(
+                [
+                    "run",
+                    "--prompt",
+                    "Audit bounds",
+                    "--run-dir",
+                    str(run_dir),
+                    "--transport",
+                    "api",
+                    "--skip-intake",
+                    "--yes",
+                    "--reasoning",
+                    "low",
+                    "--max-iterations",
+                    "1",
+                    "--sarif",
+                ]
+            )
+        self.assertEqual(0, rc)
+        self.assertTrue((run_dir / "report.json").is_file())
+        self.assertTrue((run_dir / "report.sarif").is_file())
+        report_payload = json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
+        self.assertEqual("ai-council-report-v1", report_payload["schema_version"])
+        sarif_payload = json.loads((run_dir / "report.sarif").read_text(encoding="utf-8"))
+        self.assertEqual("2.1.0", sarif_payload["version"])
+
+    def test_presets_roles_history_findings_report_bundle_batch_and_ui_subcommands(self) -> None:
+        # presets list + save + show + duplicate + delete
+        preset_file = self.root / "custom-preset.json"
+        preset_file.write_text(
+            json.dumps(
+                {
+                    "name": "my-preset",
+                    "description": "Custom preset",
+                    "reasoning": "low",
+                    "transport": "api",
+                }
+            ),
+            encoding="utf-8",
+        )
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(0, cli.main(["presets", "save", "--file", str(preset_file), "--json"]))
+            self.assertEqual(0, cli.main(["presets", "show", "--name", "my-preset"]))
+            self.assertEqual(
+                0,
+                cli.main(["presets", "duplicate", "--source", "my-preset", "--target", "my-preset-2"]),
+            )
+            self.assertEqual(0, cli.main(["presets", "delete", "--name", "my-preset-2"]))
+        self.assertIn("my-preset", out.getvalue())
+
+        # roles list + compose
+        role_out = io.StringIO()
+        with contextlib.redirect_stdout(role_out):
+            self.assertEqual(0, cli.main(["roles", "list", "--json"]))
+            self.assertEqual(
+                0,
+                cli.main(
+                    [
+                        "roles",
+                        "compose",
+                        "--role",
+                        "security_reviewer",
+                        "--role",
+                        "performance_reviewer",
+                        "--role",
+                        "code_maintainer",
+                    ]
+                ),
+            )
+        self.assertIn("security_reviewer", role_out.getvalue())
+
+        # Seed two runs for history, findings, report, and bundle tests
+        runs_root = self.root / "runs-root"
+        run_a = runs_root / "run-a"
+        run_b = runs_root / "run-b"
+        for run_dir, prompt_text in ((run_a, "Question A"), (run_b, "Question B")):
+            run_dir.mkdir(parents=True)
+            snap_pack = cli.build_context_pack(self.root, run_dir, [], ("analyst", "critic", "practical"))
+            snap_pack["council_config"] = {
+                "mode": "general",
+                "prompt": prompt_text,
+                "models": {
+                    "analyst": "openai/gpt-5",
+                    "critic": "openai/gpt-5",
+                    "practical": "openai/gpt-5",
+                    "coordinator": "openai/gpt-5",
+                },
+                "roles": {
+                    "analyst": "Analyze",
+                    "critic": "Critique",
+                    "practical": "Build",
+                    "coordinator": "Synthesize",
+                },
+                "context_files": [],
+            }
+            (run_dir / "manifest.json").write_text(json.dumps(snap_pack), encoding="utf-8")
+            (run_dir / "state.json").write_text(
+                json.dumps(
+                    {
+                        "run_id": run_dir.name,
+                        "status": "complete",
+                        "started_at": "2026-12-10T10:00:00+00:00",
+                        "finished_at": "2026-12-10T10:01:00+00:00",
+                        "snapshot_sha256": snap_pack["snapshot_sha256"],
+                        "configuration": snap_pack["council_config"],
+                        "models": snap_pack["council_config"]["models"],
+                        "operations": {
+                            "1-analyst": {
+                                "status": "done",
+                                "usage": {"input_tokens": 100, "output_tokens": 50, "total_tokens": 150},
+                                "duration_ms": 1200,
+                            }
+                        },
+                        "coordinator": {
+                            "summary": "Adopt safe approach.",
+                            "answer": "Details.",
+                            "recommendations": [
+                                {
+                                    "finding_id": "analyst-1",
+                                    "title": "High risk item",
+                                    "decision": "propose",
+                                    "severity": "high",
+                                    "confidence": "high",
+                                    "category": "security",
+                                    "rationale": "Important.",
+                                    "risks": [],
+                                    "validation": [],
+                                    "evidence": [],
+                                }
+                            ],
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+        hist_out = io.StringIO()
+        rerun_dir = self.root / "rerun-a"
+        with contextlib.redirect_stdout(hist_out):
+            self.assertEqual(0, cli.main(["history", "list", "--runs-root", str(runs_root), "--usage", "--json"]))
+            self.assertEqual(
+                0,
+                cli.main(["history", "compare", "--left", str(run_a), "--right", str(run_b), "--json"]),
+            )
+            self.assertEqual(
+                0,
+                cli.main(
+                    [
+                        "history",
+                        "rerun",
+                        "--source-run",
+                        str(run_a),
+                        "--target-run",
+                        str(rerun_dir),
+                        "--json",
+                    ]
+                ),
+            )
+        self.assertTrue((rerun_dir / "manifest.json").is_file())
+        self.assertIn("total_tokens", hist_out.getvalue())
+
+        findings_out = io.StringIO()
+        with contextlib.redirect_stdout(findings_out):
+            self.assertEqual(
+                0,
+                cli.main(["findings", "--run-dir", str(run_a), "--severity", "high", "--json"]),
+            )
+        parsed_findings = json.loads(findings_out.getvalue())
+        self.assertEqual(1, len(parsed_findings))
+        self.assertEqual("analyst-1", parsed_findings[0]["finding_id"])
+
+        report_out = io.StringIO()
+        with contextlib.redirect_stdout(report_out):
+            self.assertEqual(0, cli.main(["report", "--run-dir", str(run_a), "--format", "all"]))
+        self.assertTrue((run_a / "report.json").is_file())
+        self.assertTrue((run_a / "report.sarif").is_file())
+        self.assertTrue((run_a / "report.md").is_file())
+
+        bundle_zip = self.root / "review.zip"
+        bundle_out = io.StringIO()
+        with (
+            patch.dict(os.environ, {"BUNDLE_KEY": "test-hmac-secret-key"}),
+            contextlib.redirect_stdout(bundle_out),
+        ):
+            self.assertEqual(
+                0,
+                cli.main(
+                    [
+                        "bundle",
+                        "export",
+                        "--run-dir",
+                        str(run_a),
+                        "--bundle",
+                        str(bundle_zip),
+                        "--signing-key-env",
+                        "BUNDLE_KEY",
+                        "--signer",
+                        "ci-bot",
+                        "--json",
+                    ]
+                ),
+            )
+            self.assertEqual(
+                0,
+                cli.main(
+                    [
+                        "bundle",
+                        "verify",
+                        "--bundle",
+                        str(bundle_zip),
+                        "--signing-key-env",
+                        "BUNDLE_KEY",
+                        "--json",
+                    ]
+                ),
+            )
+        self.assertIn('"valid": true', bundle_out.getvalue())
+
+        # batch schedule-save + schedule-list + schedule-enable + schedule-disable
+        sched_file = self.root / "schedule.json"
+        sched_file.write_text(
+            json.dumps(
+                {
+                    "name": "nightly",
+                    "targets": [{"id": "t1", "prompt": "Check", "intake": False}],
+                    "schedule": {
+                        "enabled": False,
+                        "interval_minutes": 60,
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        batch_out = io.StringIO()
+        with contextlib.redirect_stdout(batch_out):
+            self.assertEqual(0, cli.main(["batch", "schedule-save", "--schedule-file", str(sched_file)]))
+            self.assertEqual(0, cli.main(["batch", "schedule-enable", "--schedule", "nightly"]))
+            self.assertEqual(0, cli.main(["batch", "schedule-list", "--json"]))
+            self.assertEqual(0, cli.main(["batch", "schedule-disable", "--schedule", "nightly"]))
+        self.assertIn("nightly", batch_out.getvalue())
+
+        # ui subcommand delegates cleanly to web_ui.serve_web_ui
+        with patch("ai_council.cli.web_ui.serve_web_ui", return_value=0) as mock_serve:
+            self.assertEqual(0, cli.main(["ui", "--host", "127.0.0.1", "--port", "9001"]))
+        mock_serve.assert_called_once_with(
+            host="127.0.0.1",
+            port=9001,
+            runs_root=None,
+            open_browser=False,
+        )
