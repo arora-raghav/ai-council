@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -54,6 +55,33 @@ class CliTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
             cli.main(["completions", "tcsh"])
         self.assertEqual(2, ctx.exception.code)
+
+    def test_completions_broken_pipe_unit_returns_zero_with_empty_stderr(self) -> None:
+        err = io.StringIO()
+        with (
+            patch("sys.stdout.write", side_effect=BrokenPipeError("Broken pipe")),
+            contextlib.redirect_stderr(err),
+        ):
+            rc = cli.main(["completions", "zsh"])
+        self.assertEqual(0, rc)
+        self.assertEqual("", err.getvalue())
+
+    def test_completions_broken_pipe_subprocess_exits_cleanly(self) -> None:
+        read_fd, write_fd = os.pipe()
+        os.close(read_fd)
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-m", "ai_council.cli", "completions", "zsh"],
+                check=False,
+                stdout=write_fd,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=10,
+            )
+        finally:
+            os.close(write_fd)
+        self.assertEqual(0, proc.returncode)
+        self.assertEqual("", proc.stderr)
 
     def test_prepare_only_succeeds_offline_without_keys_or_amp_cli(self) -> None:
         run_dir = self.root / "prep-run"

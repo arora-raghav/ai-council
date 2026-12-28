@@ -430,6 +430,33 @@ class ApiTransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertRegex(observed[0], _TID_RE)
         self.assertNotIn(secret, str(t_ctx.exception))
 
+    async def test_http_error_includes_model_without_secrets_or_body(self) -> None:
+        secret = "sk-synthetic-super-secret-88888"
+        raw_body = "upstream secret response payload"
+        model = "openrouter/anthropic/claude-sonnet-4-6"
+
+        def fail_http(_req: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                402,
+                headers={"x-upstream-secret": secret},
+                text=raw_body,
+            )
+
+        async with self._mock_client(fail_http) as client:
+            transport = ApiTransport(client=client)
+            with (
+                patch.dict(os.environ, {"OPENROUTER_API_KEY": secret}, clear=True),
+                self.assertRaises(TransportError) as ctx,
+            ):
+                await transport.invoke(TransportRequest(prompt="hi", model=model))
+
+        msg = str(ctx.exception)
+        self.assertIn(model, msg)
+        self.assertIn("HTTP status 402", msg)
+        self.assertNotIn(secret, msg)
+        self.assertNotIn(raw_body, msg)
+        self.assertNotIn("openrouter.ai", msg)
+
     async def test_existing_thread_id_reused_and_prompt_budget_enforced(self) -> None:
         existing_tid = "T-00000000-0000-4000-8000-000000000099"
         called = 0

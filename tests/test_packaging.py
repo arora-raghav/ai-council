@@ -21,7 +21,7 @@ class PackagingTests(unittest.TestCase):
         project = data["project"]
         self.assertEqual(project["name"], "ai-council-cli")
         self.assertEqual(project["version"], ai_council.__version__)
-        self.assertEqual(project["version"], "0.2.1")
+        self.assertEqual(project["version"], "0.2.2")
         self.assertEqual(project["scripts"]["ai-council"], "ai_council.cli:main")
         self.assertEqual(project["scripts"]["ai-council-cli"], "ai_council.cli:main")
         self.assertIn("Repository", project["urls"])
@@ -52,6 +52,13 @@ class PackagingTests(unittest.TestCase):
                     re.search(pattern, content),
                     f"{doc_path.relative_to(REPO_ROOT)} matched forbidden pattern {pattern!r}",
                 )
+
+    def test_readme_documents_portable_shell_completions(self) -> None:
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn('eval "$(ai-council completions bash)"', readme)
+        self.assertIn('eval "$(ai-council completions zsh)"', readme)
+        self.assertIn("ai-council-cli.fish", readme)
+        self.assertNotIn("source <(ai-council completions", readme)
 
     def test_cli_help_references_ai_council_cli_amp(self) -> None:
         help_text = cli._build_run_parser().format_help()

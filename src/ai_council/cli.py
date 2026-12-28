@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import io
 import json
 import os
 import subprocess
@@ -261,7 +262,18 @@ def _handle_completions(args: argparse.Namespace) -> int:
         "setup": _build_setup_parser(),
         "completions": _build_completions_parser(),
     }
-    sys.stdout.write(completions.render(args.shell, parsers))
+    try:
+        sys.stdout.write(completions.render(args.shell, parsers))
+        sys.stdout.flush()
+    except BrokenPipeError:
+        try:
+            devnull = os.open(os.devnull, os.O_WRONLY)
+            try:
+                os.dup2(devnull, sys.stdout.fileno())
+            finally:
+                os.close(devnull)
+        except (OSError, ValueError, AttributeError, io.UnsupportedOperation):
+            pass
     return 0
 
 

@@ -70,6 +70,54 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaises(json.JSONDecodeError):
             parse_reply("not json")
 
+    def test_parse_reply_recovers_surrounding_prose_and_unescaped_quotes(self) -> None:
+        self.assertEqual(
+            {"ok": 4},
+            parse_reply('Here is the reply:\n```json\n{"ok": 4}\n```\nHope this helps.'),
+        )
+        self.assertEqual(
+            {"ok": 5},
+            parse_reply('Sure, here you go:\n{"ok": 5}\nLet me know!'),
+        )
+        self.assertEqual(
+            {"ok": 6},
+            parse_reply('Note {placeholder} below:\n{"ok": 6}\nDone {end}.'),
+        )
+        self.assertEqual(
+            {"quote": 'use "|".join(action.option_strings)', "other": "ok"},
+            parse_reply('{\n  "quote": "use "|".join(action.option_strings)",\n  "other": "ok"\n}'),
+        )
+        self.assertEqual(
+            {"quote": '"|".join(action.option_strings)', "other": "ok"},
+            parse_reply('{\n  "quote": ""|".join(action.option_strings)",\n  "other": "ok"\n}'),
+        )
+        self.assertEqual(
+            {"quote": 'data = {"key": 1}', "other": "ok"},
+            parse_reply('{"quote": "data = {"key": 1}", "other": "ok"}'),
+        )
+        self.assertEqual(
+            {"escaped": 'say "hi"', "slash": "C:\\", "broken": 'a "b" c'},
+            parse_reply(r'{"escaped": "say \"hi\"", "slash": "C:\\", "broken": "a "b" c"}'),
+        )
+        self.assertEqual(
+            {"multi": "line 1\nline 2\tindented", "ok": True},
+            parse_reply('{"multi": "line 1\nline 2\tindented", "ok": true}'),
+        )
+        self.assertEqual(
+            {"quote": 'x = "hello"', "ok": 1},
+            parse_reply('Analysis:\n```json\n{"quote": "x = "hello"", "ok": 1}\n```\nEnd.'),
+        )
+        self.assertEqual(
+            {"answer": "```python\nx = 1\n```"},
+            parse_reply('Here:\n```json\n{"answer": "```python\nx = 1\n```"}\n```'),
+        )
+        with self.assertRaisesRegex(ValueError, "JSON object"):
+            parse_reply('Result:\n```json\n[1, 2, 3]\n```')
+        with self.assertRaises(json.JSONDecodeError):
+            parse_reply("{broken: not json")
+        with self.assertRaises(json.JSONDecodeError):
+            parse_reply('{"findings": [unquoted, {"ok": 1}]}')
+
     def test_intake_contract_keeps_usable_questions_and_strips_console_control_text(self) -> None:
         escape = dict(self.AUDIENCE, question="\x1b[2JWho reads it?", options=["A\x07", "B"])
         questions, errors = check_intake(
@@ -241,3 +289,47 @@ class ValidationTests(unittest.TestCase):
             no_citations = json.loads(json.dumps(valid))
             no_citations["findings"][0]["evidence"] = []
             self.assertTrue(check_reply("analyst", no_citations, manifest, run_dir))
+
+    def test_check_reply_rejects_nonempty_evidence_when_no_reference_files_supplied(self) -> None:
+        with TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            manifest = {
+                "snapshot_format": "explicit-text-context-v1",
+                "source_root": "source",
+                "context_paths": [],
+                "files": {},
+                "packs": {},
+                "council_config": DEFAULT_CONFIGURATION,
+            }
+            base = {
+                "verification_status": "reasoned_only",
+                "summary": "General architecture advice",
+                "findings": [
+                    {
+                        "id": "analyst-1",
+                        "title": "Keep boundaries explicit",
+                        "analysis": "Clear modules reduce coupling.",
+                        "proposal": "Split config and runtime.",
+                        "rationale": "Easier testing.",
+                        "risks": ["More files"],
+                        "validation": ["Run unit tests"],
+                        "evidence": [],
+                    }
+                ],
+            }
+            self.assertEqual([], check_reply("analyst", base, manifest, run_dir))
+
+            for bad_evidence in (
+                ["clarifications"],
+                [{"path": "clarifications", "start_line": 1, "end_line": 1, "quote": "foo"}],
+                "none",
+                [1, 2],
+            ):
+                bad = json.loads(json.dumps(base))
+                bad["findings"][0]["evidence"] = bad_evidence
+                errs = check_reply("analyst", bad, manifest, run_dir)
+                self.assertEqual(
+                    ["findings[0].evidence must be [] when no reference files were supplied"],
+                    errs,
+                    f"unexpected errors for {bad_evidence!r}",
+                )

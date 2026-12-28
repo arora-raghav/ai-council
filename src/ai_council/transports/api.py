@@ -285,7 +285,7 @@ class ApiTransport:
             raise TransportError("API request failed; network diagnostics suppressed") from None
 
         if not (200 <= response.status_code < 300):
-            raise TransportError(f"API request failed with HTTP status {response.status_code}")
+            raise TransportError(f"API request for {request.model} failed with HTTP status {response.status_code}")
 
         try:
             data = response.json()

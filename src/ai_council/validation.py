@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from .prompts import ROUNDS
@@ -22,6 +23,121 @@ MAX_FOLLOW_UPS = 5       # follow-up questions per finished run
 MAX_FOLLOW_UP_QUESTION = 4000
 
 
+def _repair_json_strings(text: str, start: int = 0) -> tuple[str, int, bool]:
+    """Escape unescaped quotes and raw control characters inside JSON string literals."""
+    out: list[str] = []
+    stack: list[list[str]] = []
+    in_string = False
+    in_key = False
+    i = start
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if in_string:
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i : i + 2])
+                i += 2
+                continue
+            if ch == '"':
+                j = i + 1
+                while j < n and text[j] in " \t\r\n":
+                    j += 1
+                next_ch = text[j] if j < n else ""
+                valid_follow = (":",) if in_key else (",", "}", "]", "")
+                if next_ch in valid_follow:
+                    in_string = False
+                    out.append(ch)
+                else:
+                    out.append('\\"')
+                i += 1
+                continue
+            if ch == "\n":
+                out.append("\\n")
+            elif ch == "\r":
+                out.append("\\r")
+            elif ch == "\t":
+                out.append("\\t")
+            elif ord(ch) < 0x20:
+                out.append(f"\\u{ord(ch):04x}")
+            else:
+                out.append(ch)
+            i += 1
+            continue
+
+        out.append(ch)
+        if ch == "{":
+            stack.append(["obj", "key"])
+        elif ch == "[":
+            stack.append(["arr", "value"])
+        elif ch in ("}", "]"):
+            if stack:
+                stack.pop()
+                if not stack:
+                    return "".join(out), i + 1, True
+        elif ch == ":":
+            if stack and stack[-1][0] == "obj":
+                stack[-1][1] = "value"
+        elif ch == ",":
+            if stack and stack[-1][0] == "obj":
+                stack[-1][1] = "key"
+        elif ch == '"':
+            in_string = True
+            in_key = bool(stack and stack[-1][0] == "obj" and stack[-1][1] == "key")
+        i += 1
+    return "".join(out), n, False
+
+
+def _try_parse_candidate(candidate: str) -> dict | None:
+    try:
+        value = json.loads(candidate)
+    except json.JSONDecodeError:
+        repaired, _, _ = _repair_json_strings(candidate)
+        try:
+            value = json.loads(repaired)
+        except json.JSONDecodeError:
+            return None
+    if not isinstance(value, dict):
+        raise ValueError("Agent reply must be a JSON object")  # noqa: TRY004
+    return value
+
+
+def _recover_json(text: str, original_error: json.JSONDecodeError) -> dict:
+    for match in re.finditer(r"```(?:json)?\s*(.*?)```", text, flags=re.DOTALL | re.IGNORECASE):
+        candidate = match.group(1).strip()
+        if candidate:
+            parsed = _try_parse_candidate(candidate)
+            if parsed is not None:
+                return parsed
+
+    decoder = json.JSONDecoder()
+    pos = 0
+    n = len(text)
+    while pos < n:
+        brace = text.find("{", pos)
+        if brace == -1:
+            break
+        after = brace + 1
+        while after < n and text[after] in " \t\r\n":
+            after += 1
+        if after >= n or text[after] not in ('"', "}"):
+            pos = brace + 1
+            continue
+        try:
+            value, _ = decoder.raw_decode(text, brace)
+        except json.JSONDecodeError:
+            repaired, end_pos, closed = _repair_json_strings(text, brace)
+            try:
+                value = json.loads(repaired)
+            except json.JSONDecodeError:
+                pos = end_pos if closed else brace + 1
+                continue
+        if not isinstance(value, dict):
+            raise ValueError("Agent reply must be a JSON object")  # noqa: TRY004
+        return value
+
+    raise original_error
+
+
 def parse_reply(text: str) -> dict:
     """Parse one JSON object reply from a model, stripping optional Markdown fences."""
     stripped = text.strip()
@@ -29,7 +145,10 @@ def parse_reply(text: str) -> dict:
         stripped = stripped[7:-3].strip()
     elif stripped.startswith("```") and stripped.endswith("```"):
         stripped = stripped[3:-3].strip()
-    value = json.loads(stripped)
+    try:
+        value = json.loads(stripped)
+    except json.JSONDecodeError as exc:
+        return _recover_json(text, exc)
     if not isinstance(value, dict):
         raise ValueError("Agent reply must be a JSON object")  # noqa: TRY004
     return value
@@ -299,9 +418,11 @@ def check_reply(
             if not _texts(item.get(field)):
                 errors.append(f"{tag}.{field} needs nonempty strings")
         citations = item.get("evidence")
-        minimum_citations = 1 if citations_required else 0
-        if not isinstance(citations, list) or not minimum_citations <= len(citations) <= 5:
-            errors.append(f"{tag}.evidence needs {minimum_citations}..5 context citations")
+        if not citations_required:
+            if not isinstance(citations, list) or citations != []:
+                errors.append(f"{tag}.evidence must be [] when no reference files were supplied")
+        elif not isinstance(citations, list) or not 1 <= len(citations) <= 5:
+            errors.append(f"{tag}.evidence needs 1..5 context citations")
         else:
             for citation in citations:
                 if not isinstance(citation, dict):
