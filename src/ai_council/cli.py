@@ -262,9 +262,11 @@ def _handle_completions(args: argparse.Namespace) -> int:
         "completions": _build_completions_parser(),
     }
     try:
-            sys.stdout.write(completions.render(args.shell, parsers))
+        sys.stdout.write(completions.render(args.shell, parsers))
         sys.stdout.flush()
-        except BrokenPipeError:
+    except BrokenPipeError:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
         return 0
     return 0
 
