@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-28
+
+### Added
+- Built-in `ApiTransport` routes for `groq/`, `deepseek/`, `mistral/`, and `together/` (`#4`).
+- `ai-council completions <bash|zsh|fish>` command generating static shell completion scripts for both `ai-council` and `ai-council-cli` (`#5`).
+
+### Fixed
+- Context-free runs (`has_context=False`) now enforce `evidence == []` clearly in `validation.py` and omit misleading context/citation placeholders in `prompts.py`.
+- Removed the contradicting substring instruction from `coordinator_prompt` when `has_context=True`, explicitly listed blind peer finding IDs (`finding_id`), and set dynamic `"complete"` examples and required-list reminders.
+- Made `parse_reply` resilient to surrounding prose and unescaped inner `"` or control characters when quoting code snippets.
+- Included the requested `model` identifier in non-2xx `ApiTransport` HTTP error diagnostics while keeping secrets and response bodies suppressed.
+- Handled `BrokenPipeError` cleanly in `ai-council completions` and updated `README.md` completion setup instructions to `eval "$(...)"` and `ai-council-cli.fish` for macOS `bash 3.2` / `zsh` / `fish` compatibility (`#6`).
+
 ## [0.2.1] - 2026-12-27
 
 ### Changed
