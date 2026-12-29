@@ -22,6 +22,8 @@ CONTEXT_EXTENSIONS = frozenset({
     ".py", ".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".sql",
     ".js", ".jsx", ".ts", ".tsx", ".sh", ".ps1", ".html", ".css", ".xml",
     ".java", ".cs", ".go", ".rs", ".c", ".h", ".cpp", ".rst", ".tf",
+    ".rb", ".php", ".swift", ".kt", ".kts", ".scala", ".lua", ".dart", ".ex", ".exs",
+    ".vue", ".svelte", ".scss", ".mjs", ".cjs", ".cc", ".hpp", ".bash", ".proto", ".graphql",
 })
 CONTEXT_FILENAMES = frozenset({"Dockerfile", "Makefile"})
 

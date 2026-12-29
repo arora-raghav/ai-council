@@ -6,8 +6,10 @@ import os
 import re
 import stat
 import subprocess
+import tempfile
 from pathlib import Path
 
+from .config import _secret_named
 from .source_pack import (
     MAX_CONTEXT_PACK_UTF16_UNITS,
     MAX_TOTAL_BYTES,
@@ -29,6 +31,8 @@ _REF_CONTROL_OR_SPACE = re.compile(r"[\x00-\x20\x7f]")
 _REF_FORBIDDEN = re.compile(r"[~^:?*\[\]\\]|\.\.|@\{")
 _BINARY_DIFF_LINE = re.compile(r"^(?:Binary files .+ differ|GIT binary patch)$", re.MULTILINE)
 _BINARY_BYTES = re.compile(rb"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_MAX_EXCLUDE_CHARS = 20_000  # Windows caps a whole command line near 32,000 characters.
+_DIFF = ("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--relative")
 _SAFE_CONTROL_SANITIZE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
@@ -199,31 +203,6 @@ def _parse_numstat_z(raw: bytes) -> set[str]:
     return binary_paths
 
 
-def _parse_status_porcelain_z(raw: bytes) -> list[dict[str, str]]:
-    if not raw:
-        return []
-    tokens = raw.split(b"\x00")
-    if tokens and tokens[-1] == b"":
-        tokens.pop()
-    entries: list[dict[str, str]] = []
-    idx = 0
-    while idx < len(tokens):
-        record = tokens[idx]
-        idx += 1
-        if len(record) < 4 or record[2:3] != b" ":
-            continue
-        xy = record[:2].decode("ascii", errors="replace")
-        path = _decode_git_path(record[3:])
-        if (xy[0] in {"R", "C"} or xy[1] in {"R", "C"}) and idx < len(tokens):
-            # In porcelain v1 -z, rename is `XY new_path\0old_path\0`
-            old_path = _decode_git_path(tokens[idx])
-            idx += 1
-            entries.append({"status": xy.strip() or "R", "path": path, "old_path": old_path})
-            continue
-        entries.append({"status": xy.strip() or "M", "path": path})
-    return entries
-
-
 def _sanitize_and_truncate_diff(raw_diff: bytes, max_diff_bytes: int) -> tuple[str, bool, bool]:
     if max_diff_bytes < 1:
         raise GitDiffError("max_diff_bytes must be a positive integer")
@@ -287,7 +266,10 @@ def _classify_changed_file(
         return False, str(exc)
     except OSError as exc:
         return False, f"unreadable file ({exc})"
+    return _classify_text(raw)
 
+
+def _classify_text(raw: bytes) -> tuple[bool, str | None]:
     try:
         lines = _source_lines(raw)
     except UnicodeError:
@@ -297,6 +279,83 @@ def _classify_changed_file(
     if not any(line.strip() for line in lines):
         return False, "empty or whitespace-only file"
     return True, None
+
+
+def _sendable_path(path: str) -> bool:
+    """Whether a changed path passes the same name screening as a context file."""
+    try:
+        _relative_context_path(path)
+    except SourcePackError:
+        return False
+    return not _secret_named(Path(path))
+
+
+def _patch(repo_root: Path, args: list[str], entries: list[dict[str, str]]) -> bytes:
+    """The patch text without any file that context screening refuses.
+
+    Skipping a credential file from the snapshot is worthless if its changed
+    lines still reach the model providers through the patch.
+    """
+    refused = sorted(
+        {
+            path
+            for entry in entries
+            for path in (entry["path"], entry.get("old_path"))
+            if path is not None and not _sendable_path(path)
+        }
+    )
+    if not refused:
+        return _run_git(repo_root, [*_DIFF, *args, "--"])
+    if sum(len(path) + 24 for path in refused) > _MAX_EXCLUDE_CHARS:
+        return b"[patch omitted: too many changed files failed context screening]\n"
+    excludes = [f":(exclude,literal){path}" for path in refused]
+    return _run_git(repo_root, [*_DIFF, *args, "--", ".", *excludes])
+
+
+def _untracked(repo_root: Path) -> list[str]:
+    raw = _run_git(repo_root, ["ls-files", "--others", "--exclude-standard", "-z"])
+    return [_decode_git_path(token) for token in raw.split(b"\x00") if token]
+
+
+def _commit_tree(repo_root: Path, commit: str) -> dict[str, tuple[str, str, int]]:
+    """Map each path under ``repo_root`` in ``commit`` to its (mode, blob id, size)."""
+    tree: dict[str, tuple[str, str, int]] = {}
+    for record in _run_git(repo_root, ["ls-tree", "-r", "-l", "-z", commit]).split(b"\x00"):
+        meta, tab, path = record.partition(b"\t")
+        fields = meta.decode("ascii", errors="replace").split()
+        if tab and len(fields) == 4 and fields[1] == "blob":
+            tree[path.decode("utf-8", errors="replace")] = (fields[0], fields[2], int(fields[3]))
+    return tree
+
+
+def _read_blob(repo_root: Path, blob: str) -> bytes:
+    return _run_git(repo_root, ["cat-file", "blob", blob])
+
+
+def _classify_committed_file(
+    repo_root: Path,
+    rel_path: str,
+    status: str,
+    binary_paths: set[str],
+    tree: dict[str, tuple[str, str, int]],
+) -> tuple[bool, str | None]:
+    """Like ``_classify_changed_file``, for the reviewed commit instead of the working tree."""
+    if status.startswith("D"):
+        return False, "deleted in diff"
+    if rel_path in binary_paths:
+        return False, "binary file"
+    try:
+        _relative_context_path(rel_path)
+    except SourcePackError as exc:
+        return False, str(exc)
+    if rel_path not in tree:
+        return False, "not a file in the reviewed commit"
+    mode, blob, size = tree[rel_path]
+    if mode == "120000":
+        return False, "Symbolic links and reparse points are not permitted"
+    if size > MAX_TOTAL_BYTES:
+        return False, f"exceeds MAX_TOTAL_BYTES ({MAX_TOTAL_BYTES})"
+    return _classify_text(_read_blob(repo_root, blob))
 
 
 def _collect_worktree_diff(
@@ -311,44 +370,33 @@ def _collect_worktree_diff(
         # Compare working tree + index against validated head ref
         ns_raw = _run_git(
             repo_root,
-            ["diff", "--no-ext-diff", "--no-textconv", "--name-status", "-z", head_sha, "--"],
+            [*_DIFF, "--name-status", "-z", head_sha, "--"],
         )
         num_raw = _run_git(
             repo_root,
-            ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--numstat", "-z", head_sha, "--"],
-        )
-        diff_raw = _run_git(
-            repo_root,
-            ["diff", "--no-ext-diff", "--no-textconv", head_sha, "--"],
+            [*_DIFF, "--no-renames", "--numstat", "-z", head_sha, "--"],
         )
         entries = _parse_name_status_z(ns_raw)
+        diff_raw = _patch(repo_root, [head_sha], entries)
         binary_paths = _parse_numstat_z(num_raw)
 
         # Include untracked non-ignored files when reviewing current working tree against HEAD
         if head == "HEAD":
-            status_raw = _run_git(repo_root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"])
             known = {entry["path"] for entry in entries}
-            for st_entry in _parse_status_porcelain_z(status_raw):
-                if st_entry["status"] == "??" and st_entry["path"] not in known:
-                    entries.append({"status": "??", "path": st_entry["path"]})
-                    known.add(st_entry["path"])
+            entries += [{"status": "??", "path": p} for p in _untracked(repo_root) if p not in known]
         return head_sha, head_sha, head_sha, entries, binary_paths, diff_raw
 
     # Unborn repository (no commits yet): inspect staged changes + untracked files
-    ns_raw = _run_git(repo_root, ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--name-status", "-z"])
+    ns_raw = _run_git(repo_root, [*_DIFF, "--cached", "--name-status", "-z"])
     num_raw = _run_git(
         repo_root,
-        ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--numstat", "-z"],
+        [*_DIFF, "--cached", "--no-renames", "--numstat", "-z"],
     )
-    diff_raw = _run_git(repo_root, ["diff", "--cached", "--no-ext-diff", "--no-textconv"])
     entries = _parse_name_status_z(ns_raw)
+    diff_raw = _patch(repo_root, ["--cached"], entries)
     binary_paths = _parse_numstat_z(num_raw)
-    status_raw = _run_git(repo_root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"])
     known = {entry["path"] for entry in entries}
-    for st_entry in _parse_status_porcelain_z(status_raw):
-        if st_entry["status"] == "??" and st_entry["path"] not in known:
-            entries.append({"status": "??", "path": st_entry["path"]})
-            known.add(st_entry["path"])
+    entries += [{"status": "??", "path": p} for p in _untracked(repo_root) if p not in known]
     return "", "", "", entries, binary_paths, diff_raw
 
 
@@ -363,6 +411,8 @@ def collect_git_review(
     if type(max_diff_bytes) is not int or max_diff_bytes < 1:
         raise GitDiffError("max_diff_bytes must be a positive integer")
     resolved_root = _ensure_worktree(repo_root)
+    # A base..head review reads the head commit, which need not be what is checked out.
+    tree: dict[str, tuple[str, str, int]] | None = None
 
     if base is None or base == "WORKTREE":
         base_label = "WORKTREE"
@@ -388,18 +438,16 @@ def collect_git_review(
 
         ns_raw = _run_git(
             resolved_root,
-            ["diff", "--no-ext-diff", "--no-textconv", "--name-status", "-z", diff_range, "--"],
+            [*_DIFF, "--name-status", "-z", diff_range, "--"],
         )
         num_raw = _run_git(
             resolved_root,
-            ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--numstat", "-z", diff_range, "--"],
-        )
-        diff_raw = _run_git(
-            resolved_root,
-            ["diff", "--no-ext-diff", "--no-textconv", diff_range, "--"],
+            [*_DIFF, "--no-renames", "--numstat", "-z", diff_range, "--"],
         )
         entries = _parse_name_status_z(ns_raw)
+        diff_raw = _patch(resolved_root, [diff_range], entries)
         binary_paths = _parse_numstat_z(num_raw)
+        tree = _commit_tree(resolved_root, head_sha)
 
     if not entries and not diff_raw.strip():
         raise GitDiffError(f"No changes found for git diff ({base_label} -> {head_label})")
@@ -413,7 +461,11 @@ def collect_git_review(
     for entry in entries:
         rel_path = entry["path"]
         status = entry["status"]
-        include, reason = _classify_changed_file(resolved_root, rel_path, status, binary_paths)
+        include, reason = (
+            _classify_changed_file(resolved_root, rel_path, status, binary_paths)
+            if tree is None
+            else _classify_committed_file(resolved_root, rel_path, status, binary_paths, tree)
+        )
         if include:
             case_key = rel_path.casefold()
             if case_key in seen_included:
@@ -509,18 +561,26 @@ def build_git_context_pack(
         head=head,
         max_diff_bytes=max_diff_bytes,
     )
-    resolved_root = Path(review["repo_root"])
-    selected_paths, budget_skipped = _select_within_pack_budget(
-        resolved_root,
-        review["included_files"],
-        roles,
-    )
-    if budget_skipped:
-        review = {
-            **review,
-            "included_files": selected_paths,
-            "skipped_files": [*review["skipped_files"], *budget_skipped],
-        }
-
-    manifest = build_context_pack(resolved_root, run_dir, selected_paths, roles)
+    repo = Path(review["repo_root"])
+    with tempfile.TemporaryDirectory(prefix="ai-council-git-") as scratch:
+        source_root = repo
+        if review["base"] != "WORKTREE":
+            source_root = Path(scratch)
+            tree = _commit_tree(repo, review["head_sha"])
+            for relative in review["included_files"]:
+                target = source_root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(_read_blob(repo, tree[relative][1]))
+        selected_paths, budget_skipped = _select_within_pack_budget(
+            source_root,
+            review["included_files"],
+            roles,
+        )
+        if budget_skipped:
+            review = {
+                **review,
+                "included_files": selected_paths,
+                "skipped_files": [*review["skipped_files"], *budget_skipped],
+            }
+        manifest = build_context_pack(source_root, run_dir, selected_paths, roles)
     return manifest, review

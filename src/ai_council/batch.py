@@ -32,7 +32,7 @@ from .config import (
     validate_configuration,
 )
 from .git_diff import build_git_context_pack
-from .ledger import _local_file, save_json
+from .ledger import _local_file, save_json, uncertain_operations
 from .orchestrator import run_council
 from .presets import (
     _CREDENTIAL_KEY_PATTERN,
@@ -755,6 +755,9 @@ def save_schedule(
     slug = validate_schedule_name(name)
     normalized = validate_batch_spec(raw_spec, home=home)
     normalized.setdefault("name", slug)
+    for item in normalized["targets"]:
+        if "repo" in item:  # A scheduler starts in its own directory, not this one.
+            item["repo"] = str(Path(item["repo"]).absolute())
     schedules_dir, target = _schedule_file_path(slug, home)
 
     dir_info = _path_exists_no_follow(schedules_dir)
@@ -1121,6 +1124,39 @@ def compare_runs(current_state: dict, previous_run_dir: Path) -> dict:
     }
 
 
+def _load_batch_summary(path: Path) -> dict:
+    target = Path(path)
+    if target.is_dir():
+        target = target / "batch-summary.json"
+    summary = _read_json_if_valid(target)
+    if summary is None or summary.get("batch_format") != BATCH_FORMAT:
+        raise ConfigurationError(f"No batch summary found at {target}")
+    return summary
+
+
+def compare_batches(left: Path, right: Path) -> dict:
+    """Compare two saved batch summaries target by target, reading each run's ``state.json``."""
+    sides = [
+        {item["id"]: item for item in _load_batch_summary(path)["targets"] if isinstance(item, dict)}
+        for path in (left, right)
+    ]
+    targets = []
+    for target_id in sorted({*sides[0], *sides[1]}):
+        before, after = (side.get(target_id) for side in sides)
+        entry = {
+            "id": target_id,
+            "left_status": before["status"] if before else "absent",
+            "right_status": after["status"] if after else "absent",
+            "comparison": None,
+        }
+        if before and after and before.get("run_dir") and after.get("run_dir"):
+            state = _read_json_if_valid(Path(after["run_dir"]) / "state.json")
+            if state is not None:
+                entry["comparison"] = compare_runs(state, Path(before["run_dir"]))
+        targets.append(entry)
+    return {"left": str(left), "right": str(right), "targets": targets}
+
+
 def _read_json_if_valid(path: Path) -> dict | None:
     try:
         info = _path_exists_no_follow(path)
@@ -1130,21 +1166,6 @@ def _read_json_if_valid(path: Path) -> dict | None:
         return loaded if isinstance(loaded, dict) else None
     except (OSError, ValueError, RecursionError):
         return None
-
-
-def _inspect_uncertain_operations(state: dict) -> list[str]:
-    operations = state.get("operations")
-    if not isinstance(operations, dict):
-        return []
-    uncertain: list[str] = []
-    for name, op in operations.items():
-        if not isinstance(op, dict):
-            uncertain.append(str(name))
-            continue
-        status = op.get("status")
-        if status in ("unknown", "started") or status != "done":
-            uncertain.append(str(name))
-    return uncertain
 
 
 def _rel_report_path(summary_dir: Path, file_path: Path) -> str:
@@ -1463,7 +1484,7 @@ async def run_batch(
                     )
                     continue
 
-                uncertain = _inspect_uncertain_operations(prior_state)
+                uncertain = uncertain_operations(prior_state)
                 if uncertain:
                     results.append(
                         _build_target_result(
@@ -1476,7 +1497,7 @@ async def run_batch(
                             error_type="UncertainOperationError",
                             error=(
                                 f"Refusing to silently retry target {tid!r}; inspect and reconcile "
-                                "unknown/started operations in state.json first: " + ", ".join(uncertain)
+                                "unknown/started operations first (ai-council recover): " + ", ".join(uncertain)
                             ),
                             uncertain_operations=uncertain,
                             previous_run_dir=previous_completed,
@@ -1674,6 +1695,7 @@ async def run_batch(
 
 __all__ = [
     "BATCH_FORMAT",
+    "compare_batches",
     "compare_runs",
     "disable_schedule",
     "enable_schedule",

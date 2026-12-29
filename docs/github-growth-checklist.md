@@ -99,7 +99,7 @@ GitHub does not expose a REST/CLI API for uploading social preview banners, so u
 
 ## 5. Tag & Publish `v0.2.0` Release
 
-Once `main` is green in GitHub Actions across `ubuntu-latest`, `macos-latest`, and `windows-latest`:
+Once `main` is green in GitHub Actions across `ubuntu-latest` and `windows-latest`, and the tests pass on macOS (locally, or with **Run workflow** on the CI workflow):
 
 ```bash
 git checkout main

@@ -12,7 +12,20 @@ from typing import Self
 
 from .config import DEFAULT_CONFIGURATION, ConfigurationError
 from .source_pack import _absolute_path
-from .transports.base import PromptBudgetError, TransportError, TransportTimeoutError
+from .transports.base import (
+    PromptBudgetError,
+    TransportError,
+    TransportRejectedError,
+    TransportTimeoutError,
+)
+
+
+class LedgerError(ValueError):
+    """Saved run state forbids the request; the message is safe to display."""
+
+
+class RunLockedError(LedgerError, FileExistsError):
+    """Another process holds ``run.lock``, or one died without releasing it."""
 
 
 def _now() -> str:
@@ -37,12 +50,85 @@ def _local_file(root: Path, relative: str, suffix: str | None) -> Path:
 
 def _acquire_lock(run_dir: Path) -> Path:
     lock_path = _absolute_path(run_dir / "run.lock")
-    descriptor = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    try:
+        descriptor = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        try:
+            owner = int(lock_path.read_text(encoding="ascii"))
+        except (OSError, ValueError):
+            owner = 0
+        raise RunLockedError(
+            f"This run is locked by {f'process {owner}' if owner else 'another process'}. If no council "
+            "is working on it any more, clear the lock with: "
+            f'ai-council recover --run-dir "{run_dir}" --clear-lock'
+        ) from None
     try:
         os.write(descriptor, str(os.getpid()).encode("ascii"))
     finally:
         os.close(descriptor)
     return lock_path
+
+
+def uncertain_operations(state: dict) -> list[str]:
+    """Calls whose outcome is unknown. A failed explainer never blocks a finished answer."""
+    operations = state.get("operations")
+    return [
+        str(name)
+        for name, operation in (operations.items() if isinstance(operations, dict) else ())
+        if name != "explainer"
+        and (not isinstance(operation, dict) or operation.get("status") not in ("done", "rejected"))
+    ]
+
+
+def _forget_operations(state: dict, status: str, reason: str) -> list[str]:
+    """Drop operations with ``status`` so they run again, and record each one."""
+    names = [
+        name
+        for name, operation in state.get("operations", {}).items()
+        if name != "explainer" and operation.get("status") == status
+    ]
+    for name in names:
+        operation = state["operations"].pop(name)
+        state.setdefault("recovery_attempts", []).append(
+            {
+                "operation": name,
+                "previous_status": status,
+                "error": operation.get("error_detail") or operation.get("error_type", ""),
+                "reason": reason,
+                "at": _now(),
+            }
+        )
+    return names
+
+
+def recover_run(run_dir: Path, *, retry_unknown: bool = False, clear_lock: bool = False) -> dict:
+    """Report what blocks a saved run and, only when asked, unblock it.
+
+    ``retry_unknown`` accepts that a call which may have been billed is made
+    again. ``clear_lock`` asserts that no other process is working on the run.
+    """
+    resolved_dir = _absolute_path(run_dir)
+    state_path = _local_file(resolved_dir, "state.json", ".json")
+    lock_path = _local_file(resolved_dir, "run.lock", None)
+    if clear_lock:
+        lock_path.unlink(missing_ok=True)
+    if not state_path.is_file():
+        raise LedgerError("No saved state to recover")
+    if not retry_unknown:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        return {"status": state.get("status"), "locked": lock_path.exists(),
+                "uncertain": uncertain_operations(state), "released": []}
+    held = _acquire_lock(resolved_dir)
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        released: list[str] = []
+        for status in ("unknown", "started"):
+            released += _forget_operations(state, status, "the user allowed a second attempt")
+        save_json(state_path, state)
+    finally:
+        held.unlink(missing_ok=True)
+    return {"status": state.get("status"), "locked": False,
+            "uncertain": uncertain_operations(state), "released": released}
 
 
 def _check_origin(configuration: dict, current_origin: str, saved_origin: str | None = None) -> None:
@@ -90,7 +176,7 @@ class RunLedger:
         lock_path = _acquire_lock(resolved_dir)
         try:
             if state_path.exists():
-                raise ValueError("Existing run requires --resume; never overwrite thread identities")
+                raise LedgerError("Existing run requires --resume; never overwrite thread identities")
             resolved_origin = origin or manifest.get("amp_url", "")
             _check_origin(configuration, resolved_origin)
             state = {
@@ -126,12 +212,12 @@ class RunLedger:
         """Acquire ``run.lock`` and validate saved ``state.json`` before allowing resumption."""
         resolved_dir = _absolute_path(run_dir)
         if not resolved_dir.exists():
-            raise ValueError("No saved state to resume")
+            raise LedgerError("No saved state to resume")
         state_path = _local_file(resolved_dir, "state.json", ".json")
         lock_path = _acquire_lock(resolved_dir)
         try:
             if not state_path.exists():
-                raise ValueError("No saved state to resume")
+                raise LedgerError("No saved state to resume")
             saved = json.loads(state_path.read_text(encoding="utf-8"))
             resolved_origin = origin or manifest.get("amp_url", "")
             _check_origin(configuration, resolved_origin, saved.get("amp_url", ""))
@@ -143,18 +229,18 @@ class RunLedger:
                 saved.get("snapshot_sha256") != manifest["snapshot_sha256"]
                 or saved.get("models") != configuration["models"]
             ):
-                raise ValueError("Snapshot or models changed; cannot resume this run")
+                raise LedgerError("Snapshot or models changed; cannot resume this run")
             if saved.get("max_iterations") != max_iterations:
-                raise ValueError("Resume with the original iteration limit")
-            uncertain = [
-                name
-                for name, operation in saved.get("operations", {}).items()
-                if operation.get("status") != "done" and name != "explainer"
-            ]
+                raise LedgerError("Resume with the original iteration limit")
+            uncertain = uncertain_operations(saved)
             if uncertain:
-                raise ValueError(
-                    "Reconcile interrupted/failed operations before resuming: " + ", ".join(uncertain)
+                raise LedgerError(
+                    "Reconcile interrupted/failed operations before resuming: "
+                    + ", ".join(uncertain)
+                    + ". They may already have been billed. To allow a second attempt: "
+                    f'ai-council recover --run-dir "{resolved_dir}" --retry-unknown'
                 )
+            _forget_operations(saved, "rejected", "the provider refused the call; nothing was generated")
             saved.setdefault("conversations", {})
             return cls(run_dir=resolved_dir, state_path=state_path, lock_path=lock_path, state=saved)
         except BaseException:
@@ -230,11 +316,12 @@ class RunLedger:
         self.save()
 
     def fail_operation(self, name: str, exc: BaseException) -> None:
-        """Mark an operation ``unknown``, storing ``error_detail`` only for safe transport exceptions."""
+        """Mark an operation ``unknown`` (or ``rejected`` when nothing was generated), storing ``error_detail`` only for safe transport exceptions."""
         if name not in self.state["operations"]:
             raise ValueError(f"Operation {name!r} was not started")
         operation = self.state["operations"][name]
-        operation.update(status="unknown", error_type=type(exc).__name__)
+        status = "rejected" if isinstance(exc, TransportRejectedError) else "unknown"
+        operation.update(status=status, error_type=type(exc).__name__)
         if isinstance(exc, (TransportError, TransportTimeoutError, PromptBudgetError)):
             operation["error_detail"] = str(exc)
         self.save()

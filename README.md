@@ -57,20 +57,16 @@ ai-council \
   --view
 ```
 
-Using only `OPENROUTER_API_KEY` (or local Ollama)? Override the enabled role models with `--model role=provider/model` (or a `--config` JSON):
+Using only `OPENROUTER_API_KEY` (or local Ollama)? Set every role with `--model all=provider/model`, and any single role with `--model role=provider/model` (a named role wins over `all`):
 
 ```bash
 ai-council \
   --prompt "Review this API handler for race conditions and retry safety." \
   --repo . \
   --context src/api.py \
-  --model analyst=openrouter/anthropic/claude-sonnet-4-6 \
+  --model all=openrouter/anthropic/claude-sonnet-4-6 \
   --model critic=openrouter/google/gemini-2.5-pro \
-  --model practical=openrouter/anthropic/claude-opus-4-6 \
   --model coordinator=openrouter/openai/gpt-5 \
-  --model intake=openrouter/anthropic/claude-opus-4-6 \
-  --model advocate=openrouter/openai/gpt-5 \
-  --model explainer=openrouter/anthropic/claude-sonnet-4-6 \
   --view
 ```
 
@@ -181,13 +177,7 @@ ai-council completions fish > ~/.config/fish/completions/ai-council-cli.fish
 # Run with a single model provider across all roles
 ai-council \
   --prompt "Compare SQLite WAL vs Postgres for an edge telemetry buffer." \
-  --model analyst=openai/gpt-5 \
-  --model critic=openai/gpt-5 \
-  --model practical=openai/gpt-5 \
-  --model coordinator=openai/gpt-5 \
-  --model intake=openai/gpt-5 \
-  --model advocate=openai/gpt-5 \
-  --model explainer=openai/gpt-5 \
+  --model all=openai/gpt-5 \
   --reasoning medium \
   --yes
 
@@ -222,6 +212,14 @@ ai-council report --run-dir ./runs/task-01 --format all
 # Filter structured findings from a saved run
 ai-council findings --run-dir ./runs/task-01 --severity high --sort confidence
 
+# Gate CI on a finished run: exit 3 on high or critical findings, 2 if the run is unfinished
+ai-council findings --run-dir ./runs/task-01 --fail-on high
+
+# See what blocks a saved run; allow a possibly billed call to be made again; clear a stale lock
+ai-council recover --run-dir ./runs/task-01
+ai-council recover --run-dir ./runs/task-01 --retry-unknown
+ai-council recover --run-dir ./runs/task-01 --clear-lock
+
 # Browse history, compare runs, or prepare a verified rerun
 ai-council history list --usage
 ai-council history compare --left ./runs/run-a --right ./runs/run-b
@@ -235,6 +233,14 @@ ai-council presets list
 ai-council roles list
 ai-council batch run --spec ./batch.json --runs-root ./runs/batch --yes
 ```
+
+### When a Call Fails
+
+- **Rate limited (HTTP 429):** retried up to twice, waiting as long as the provider asks (at most 30 seconds per wait).
+- **Refused or never reached** (missing key, no credit, wrong model, no connection): recorded as `rejected`. Nothing was generated, so `--resume` makes the call again.
+- **Timed out, cut off or server error:** recorded as `unknown`, because it may have been billed. `--resume` refuses until you run `ai-council recover --retry-unknown`.
+
+Replies that are already saved are never paid for again.
 
 ### Machine-Readable Reports (`report.json` & `report.sarif`)
 

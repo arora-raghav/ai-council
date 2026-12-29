@@ -22,7 +22,7 @@ from .source_pack import _absolute_path
 
 _MAX_STATE_BYTES = 16 * 1024 * 1024
 _MAX_OP_BYTES = 16 * 1024 * 1024
-_VALID_STATUSES = frozenset({"done", "unknown", "started"})
+_VALID_STATUSES = frozenset({"done", "unknown", "started", "rejected"})
 
 DEFAULT_PRICING_SOURCE = "built-in default estimate (USD per 1M tokens); verify against provider billing"
 
@@ -34,10 +34,10 @@ DEFAULT_PRICING_USD_PER_1M: dict[str, dict[str, float]] = {
         "cache_creation_input": 3.75,
     },
     "anthropic/claude-opus-4-6": {
-        "input": 15.00,
-        "output": 75.00,
-        "cache_read_input": 1.50,
-        "cache_creation_input": 18.75,
+        "input": 5.00,
+        "output": 25.00,
+        "cache_read_input": 0.50,
+        "cache_creation_input": 6.25,
     },
     "google/gemini-2.5-pro": {
         "input": 1.25,

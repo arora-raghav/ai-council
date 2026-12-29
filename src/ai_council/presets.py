@@ -32,6 +32,7 @@ from .config import (
     _read_text_file,
     _role_map,
     _text,
+    apply_model_overrides,
     validate_configuration,
 )
 from .prompts import ROUNDS
@@ -632,26 +633,7 @@ def apply_preset(
     normalized = validate_configuration(value)
 
     if model_overrides is not None:
-        if not isinstance(model_overrides, list):
-            raise ConfigurationError("model_overrides must be a list of role=provider/model strings.")
-        seen: set[str] = set()
-        for override in model_overrides:
-            if not isinstance(override, str) or override.count("=") != 1:
-                raise ConfigurationError("Each model override must use role=provider/model syntax.")
-            role, model = override.split("=", 1)
-            target = normalized.get(role) if role in _HELPERS else normalized["models"]
-            if target is None:
-                raise ConfigurationError(
-                    f"Model override names {role}, but {role} is disabled for this run."
-                )
-            key = "model" if role in _HELPERS else role
-            if key not in target:
-                raise ConfigurationError("Model override names an unknown role; select a configured role ID.")
-            if role in seen:
-                raise ConfigurationError("Duplicate model override; supply each role only once.")
-            seen.add(role)
-            target[key] = _model(model)
-        normalized = validate_configuration(normalized)
+        normalized = apply_model_overrides(normalized, model_overrides)
 
     effective_max_iterations = (
         _validate_max_iterations(max_iterations)

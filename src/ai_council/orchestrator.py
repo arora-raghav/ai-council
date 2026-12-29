@@ -65,6 +65,10 @@ class CouncilGraphState(TypedDict):
     failures: Annotated[dict, operator.or_]
 
 
+class CouncilBlockedError(RuntimeError):
+    """A council call failed; the message is safe to display."""
+
+
 def planned_calls(configuration: dict, level: str) -> int:
     """Model calls a run still makes once its reasoning level is settled."""
     return (
@@ -164,6 +168,12 @@ async def run_council(
     ):
         raise ConfigurationError("Context snapshot does not match the saved configuration")
 
+    # Find a missing key now, not after other models' calls have been paid for.
+    check_credentials = getattr(transport, "check_credentials", None)
+    if check_credentials is not None:
+        needed = [call_models["coordinator"]] if follow_up is not None else call_models.values()
+        check_credentials(dict.fromkeys(needed), configuration.get("base_url"))
+
     ledger = (
         RunLedger.resume(run_dir, manifest, configuration, max_iterations, origin=origin)
         if resume
@@ -213,6 +223,9 @@ async def run_council(
             if state["status"] in ("complete", "iteration_limit") and follow_up is None:
                 return state
             state["pack_hashes"] = pack_hashes
+            if state["status"] == "blocked" and follow_up is None:
+                state["status"] = "running"
+                state.pop("blocked_reason", None)
             ledger.save()
 
             async def turn(role: str, name: str, prompt: str) -> dict:
@@ -457,9 +470,16 @@ async def run_council(
 
             async def coordinate(graph_state: CouncilGraphState) -> dict:
                 if graph_state["failures"]:
-                    raise RuntimeError(
-                        "A specialist failed; completed siblings were saved. "
-                        "Inspect state.json before any retry."
+                    causes = "; ".join(
+                        f"{role}: "
+                        + state["operations"]
+                        .get(f"iteration-{graph_state['iteration']}-{role}", {})
+                        .get("error_detail", error)
+                        for role, error in graph_state["failures"].items()
+                    )
+                    raise CouncilBlockedError(
+                        f"A specialist failed; completed siblings were saved. {causes}. "
+                        "Fix the cause, then continue with --resume."
                     )
                 iteration = graph_state["iteration"]
                 analyses = {role: graph_state["analyses"][role] for role in specialists}

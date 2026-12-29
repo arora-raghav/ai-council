@@ -103,7 +103,7 @@ def test_normalizes_openai_anthropic_gemini_and_preserves_missing_as_none(tmp_pa
     assert intake["total_tokens"] == 3000
     assert intake["cache_read_input_tokens"] == 400
     assert intake["cache_creation_input_tokens"] == 100
-    expected_intake_cost = (2000 * 15.0 + 1000 * 75.0 + 400 * 1.5 + 100 * 18.75) / 1_000_000
+    expected_intake_cost = (2000 * 5.0 + 1000 * 25.0 + 400 * 0.5 + 100 * 6.25) / 1_000_000
     assert intake["estimated_cost_usd"] == pytest.approx(expected_intake_cost)
 
     critic = by_name["iteration-1-critic"]
