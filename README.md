@@ -82,6 +82,21 @@ ai-council --prompt "Review src/api.py" --repo . --context src/api.py --prepare-
 
 ---
 
+## See It Run (live, unedited)
+
+<p align="center">
+  <img src="docs/assets/live-run.gif" alt="Unedited real-time recording of AI Council reviewing a refund handler: eleven model calls, three cited findings, and a CI gate exiting with code 3" width="840" />
+</p>
+
+A real run, recorded in real time against a 22-line refund handler with planted bugs (`--model all=google/gemini-3.5-flash-lite --reasoning medium`):
+
+- **11 model calls, about 32k tokens, 27 seconds** from the first call to the report.
+- Found the **SQL injection** (`src/refunds.py:7-9`) and the **check-then-update race** (`src/refunds.py:16-21`); all 10 citations matched the SHA-256 snapshot exactly.
+- `findings --fail-on high` exited with **3**, the code a CI job uses to block a merge.
+- The report is labelled **draft, not accepted**: the small model broke two output rules, and the host checks listed both instead of passing them.
+
+---
+
 ## Why AI Council?
 
 | Capability | Single LLM | Naive Multi-Agent Chat | AI Council |
@@ -254,11 +269,26 @@ Run data is stored outside your repository by default (`~/.local/share/ai-counci
 
 ---
 
+## Roadmap
+
+Ordered by what most increases trust that a council beats asking one model. The full plan is in [ROADMAP.md](ROADMAP.md).
+
+| Stage | Focus | Highlights |
+|---|---|---|
+| **Now (v0.3)** | Safe to leave unattended | Spend cap with an estimate shown up front · model fallback for refused calls only · release automation ([#21](https://github.com/arora-raghav/ai-council/issues/21)) |
+| **Next (v0.4)** | Prove it, and go where reviews happen | Public benchmark (council vs a single model on planted issues) · GitHub Action with PR comments, SARIF and `--fail-on` · MCP server for Claude Code, Cursor and other agents |
+| **Later (v0.5+)** | Deeper councils, more decisions | Suggested context you approve · outcome tracking · councils for contracts, vendors, hiring and property · PDF and web input · team decision log with Slack or Teams |
+
+The read-only, text-only boundary will not change: reviewers will never run code, edit files or browse.
+
+---
+
 ## Documentation & Community
 
 - **[Architecture Deep Dive](docs/architecture.md)** — LangGraph state machine, blind rotated critique, SHA-256 citation grounding, `RunLedger`, and `LLMTransport` boundary.
 - **[Windows & Enterprise Setup](docs/windows-enterprise.md)** — PowerShell launchers (`launchers/`), custom pip indices (`PIP_INDEX_URL`), corporate TLS certificates, and Amp workspaces.
 - **[Contributing Guide](CONTRIBUTING.md)** — Development setup, running tests & `ruff`, and pull request checklist ([starter issues](https://github.com/arora-raghav/ai-council/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) · [GitHub Discussions](https://github.com/arora-raghav/ai-council/discussions)).
+- **[Roadmap](ROADMAP.md)** — What comes next and why, in priority order.
 - **[Security Policy](SECURITY.md)** — Threat model, read-only boundaries, and vulnerability reporting.
 
 ## License
