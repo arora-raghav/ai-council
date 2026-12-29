@@ -6,6 +6,7 @@ credentials and context-file content are outside this module's responsibility.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
@@ -317,6 +318,41 @@ def validate_configuration(value: dict) -> dict:
     return normalized
 
 
+def apply_model_overrides(configuration: dict, overrides: list[str]) -> dict:
+    """Apply ``role=provider/model`` overrides to a resolved configuration.
+
+    ``all=provider/model`` sets every enabled role and helper; a named role wins over it.
+    """
+    if not isinstance(overrides, list):
+        raise ConfigurationError("model_overrides must be a list of role=provider/model strings.")
+    updated = copy.deepcopy(configuration)
+    chosen: dict[str, str] = {}
+    for override in overrides:
+        if not isinstance(override, str) or override.count("=") != 1:
+            raise ConfigurationError("Each model override must use role=provider/model syntax.")
+        role, model = override.split("=", 1)
+        if role in chosen:
+            raise ConfigurationError("Duplicate model override; supply each role only once.")
+        chosen[role] = _model(model)
+    if "all" in chosen and "all" not in updated["models"]:
+        everywhere = chosen.pop("all")
+        enabled = [*updated["models"], *(name for name in _HELPERS if name in updated)]
+        chosen = {**dict.fromkeys(enabled, everywhere), **chosen}
+    for role, model in chosen.items():
+        # intake=provider/model (or advocate=, explainer=) selects a helper's model.
+        if role in _HELPERS:
+            if role not in updated:
+                raise ConfigurationError(
+                    f"Model override names {role}, but {role} is disabled for this run."
+                )
+            updated[role]["model"] = model
+        elif role in updated["models"]:
+            updated["models"][role] = model
+        else:
+            raise ConfigurationError("Model override names an unknown role; select a configured role ID.")
+    return validate_configuration(updated)
+
+
 def _is_os_symlink_prefix(part: Path) -> bool:
     if os.name == "nt":
         return False
@@ -466,24 +502,5 @@ def resolve_configuration(
 
     normalized = validate_configuration(value)
     if model_overrides is not None:
-        if not isinstance(model_overrides, list):
-            raise ConfigurationError("model_overrides must be a list of role=provider/model strings.")
-        seen = set()
-        for override in model_overrides:
-            if not isinstance(override, str) or override.count("=") != 1:
-                raise ConfigurationError("Each model override must use role=provider/model syntax.")
-            role, model = override.split("=", 1)
-            # intake=provider/model (or advocate=, explainer=) selects a helper's model.
-            target = normalized.get(role) if role in _HELPERS else normalized["models"]
-            if target is None:
-                raise ConfigurationError(
-                    f"Model override names {role}, but {role} is disabled for this run."
-                )
-            key = "model" if role in _HELPERS else role
-            if key not in target:
-                raise ConfigurationError("Model override names an unknown role; select a configured role ID.")
-            if role in seen:
-                raise ConfigurationError("Duplicate model override; supply each role only once.")
-            seen.add(role)
-            target[key] = _model(model)
+        return apply_model_overrides(normalized, model_overrides)
     return validate_configuration(normalized)

@@ -287,7 +287,7 @@ class GitDiffTests(unittest.TestCase):
 
         self.assertTrue(seen_subcommands)
         self.assertTrue(
-            set(seen_subcommands).issubset({"rev-parse", "diff", "status", "merge-base"}),
+            set(seen_subcommands).issubset({"rev-parse", "diff", "ls-files", "ls-tree", "cat-file", "merge-base"}),
             f"Unexpected git subcommands: {seen_subcommands}",
         )
 

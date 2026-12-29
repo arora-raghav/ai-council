@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
 import os
 import time
 import uuid
+from collections.abc import Iterable
 from typing import Self
 from urllib.parse import urlsplit
 
@@ -13,6 +15,7 @@ import httpx
 
 from .base import (
     TransportError,
+    TransportRejectedError,
     TransportRequest,
     TransportResponse,
     TransportTimeoutError,
@@ -20,7 +23,7 @@ from .base import (
 )
 
 _ANTHROPIC_VERSION = "2023-06-01"
-_ANTHROPIC_DEFAULT_MAX_TOKENS = 8192
+_ANTHROPIC_DEFAULT_MAX_TOKENS = 16_000
 _ANTHROPIC_MESSAGES_URL = "https://api.anthropic.com/v1/messages"
 _OPENAI_COMPLETIONS_URL = "https://api.openai.com/v1/chat/completions"
 _OPENROUTER_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -33,6 +36,16 @@ _COMPATIBLE_PROVIDERS = {
     "together": ("https://api.together.ai/v1/chat/completions", "TOGETHER_API_KEY"),
 }
 _OLLAMA_DEFAULT_HOST = "http://localhost:11434"
+# Statuses a provider answers before running the model, so nothing was generated or billed.
+_REJECTED_STATUSES = frozenset({400, 401, 402, 403, 404, 413, 422, 429})
+_STATUS_HINTS = {
+    401: "check this provider's API key",
+    402: "the provider account cannot pay for this call; add credit or choose another model",
+    404: "check the model name",
+    429: "rate limit or quota reached; wait or choose another model",
+}
+_RATE_LIMIT_RETRIES = 2
+_MAX_RETRY_WAIT_SECONDS = 30.0
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
@@ -42,6 +55,23 @@ def _is_local_url(url: str) -> bool:
     except ValueError:
         return False
     return host in _LOCAL_HOSTS
+
+
+def _api_key(model: str, url: str, env_vars: tuple[str, ...]) -> str | None:
+    """The key for ``model``; raises when the endpoint needs one and none is set."""
+    key = next((os.environ[k].strip() for k in env_vars if os.environ.get(k, "").strip()), None)
+    if key is None and not model.startswith("ollama/") and not _is_local_url(url):
+        raise TransportRejectedError("Missing API key: set " + " or ".join(env_vars))
+    return key
+
+
+def _retry_wait(response: httpx.Response, attempt: int) -> float | None:
+    """Seconds to wait after a 429, or None when the provider asks for longer than is useful."""
+    try:
+        wait = float(response.headers.get("retry-after", ""))
+    except ValueError:
+        wait = 2.0 * 2**attempt
+    return max(wait, 0.0) if wait <= _MAX_RETRY_WAIT_SECONDS else None
 
 
 def _ollama_completions_url() -> str:
@@ -117,6 +147,8 @@ def _resolve_route(
 
 
 def _extract_anthropic_text(data: dict) -> tuple[str, dict]:
+    if data.get("stop_reason") == "max_tokens":
+        raise TransportError("The reply was cut off at the model's output limit")
     if data.get("stop_reason") == "tool_use":
         raise TransportError("Safety violation: tool use was emitted")
     content = data.get("content")
@@ -149,6 +181,8 @@ def _extract_openai_text(data: dict) -> tuple[str, dict]:
     choice = choices[0]
     if not isinstance(choice, dict):
         raise TransportError("API response contained malformed choice")
+    if choice.get("finish_reason") == "length":
+        raise TransportError("The reply was cut off at the model's output limit")
     if choice.get("finish_reason") in {"tool_calls", "function_call"}:
         raise TransportError("Safety violation: tool use was emitted")
     message = choice.get("message")
@@ -200,6 +234,25 @@ class ApiTransport:
         if self._client is not None:
             await self._client.aclose()
 
+    def check_credentials(self, models: Iterable[str], base_url: str | None = None) -> None:
+        """Refuse before the first paid call when any model's API key is not set."""
+        base = (base_url or self.base_url or "").rstrip("/") or None
+        problems: dict[str, None] = {}
+        for model in models:
+            _, url, _, env_vars = _resolve_route(model, base)
+            try:
+                _api_key(model, url, env_vars)
+            except TransportRejectedError as exc:
+                problems[f"{exc} (for {model})"] = None
+        if problems:
+            raise TransportRejectedError("; ".join(problems))
+
+    async def _post(self, url: str, payload: dict, headers: dict, timeout: float) -> httpx.Response:
+        if self._client is not None:
+            return await self._client.post(url, json=payload, headers=headers, timeout=timeout)
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+            return await client.post(url, json=payload, headers=headers, timeout=timeout)
+
     async def invoke(self, request: TransportRequest) -> TransportResponse:
         """Execute a single text-only LLM turn over HTTPS/HTTP without tool definitions."""
         check_prompt_budget(request.prompt)
@@ -220,10 +273,7 @@ class ApiTransport:
         effective_base_url = raw_base.rstrip("/") if raw_base else None
         protocol, url, api_model, env_vars = _resolve_route(request.model, effective_base_url)
 
-        provider = request.model.partition("/")[0] if "/" in request.model else ""
-        api_key = next((os.environ[k].strip() for k in env_vars if os.environ.get(k, "").strip()), None)
-        if provider != "ollama" and not _is_local_url(url) and not api_key:
-            raise TransportError("Missing API key: set " + " or ".join(env_vars))
+        api_key = _api_key(request.model, url, env_vars)
 
         thread_id = request.thread_id or f"T-{uuid.uuid4()}"
         if request.on_thread is not None:
@@ -261,31 +311,30 @@ class ApiTransport:
 
         started = time.perf_counter()
         try:
-            if self._client is not None:
-                response = await self._client.post(
-                    url,
-                    json=payload,
-                    headers=headers,
-                    timeout=request.timeout_seconds,
-                )
-            else:
-                async with httpx.AsyncClient(
-                    timeout=request.timeout_seconds,
-                    follow_redirects=False,
-                ) as client:
-                    response = await client.post(
-                        url,
-                        json=payload,
-                        headers=headers,
-                        timeout=request.timeout_seconds,
-                    )
-        except httpx.TimeoutException:
+            # httpx applies its timeout to each read; this bounds the whole call.
+            async with asyncio.timeout(request.timeout_seconds):
+                for attempt in range(_RATE_LIMIT_RETRIES + 1):
+                    response = await self._post(url, payload, headers, request.timeout_seconds)
+                    if response.status_code != 429 or attempt == _RATE_LIMIT_RETRIES:
+                        break
+                    wait = _retry_wait(response, attempt)
+                    if wait is None:
+                        break
+                    await asyncio.sleep(wait)
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.UnsupportedProtocol, httpx.InvalidURL):
+            raise TransportRejectedError("Could not connect to the API; nothing was sent") from None
+        except (httpx.TimeoutException, TimeoutError):
             raise TransportTimeoutError("API call timed out; no retry was attempted") from None
         except httpx.HTTPError:
             raise TransportError("API request failed; network diagnostics suppressed") from None
 
         if not (200 <= response.status_code < 300):
-            raise TransportError(f"API request for {request.model} failed with HTTP status {response.status_code}")
+            rejected = response.status_code in _REJECTED_STATUSES
+            hint = _STATUS_HINTS.get(response.status_code)
+            raise (TransportRejectedError if rejected else TransportError)(
+                f"API request for {request.model} failed with HTTP status {response.status_code}"
+                + (f" ({hint})" if hint else "")
+            )
 
         try:
             data = response.json()

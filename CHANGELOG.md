@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- Git reviews no longer send the changed lines of refused files (`.env`, `*.pem`, ...) to model providers. They were listed as skipped, but their contents were still in the patch.
+- The web UI refuses requests with a foreign `Host` header (DNS rebinding).
+
+### Added
+- `ai-council recover` shows what blocks a saved run, and on request allows another attempt (`--retry-unknown`) or clears a stale lock (`--clear-lock`).
+- `--model all=provider/model` sets every role and helper; the web UI has the same field.
+- `ai-council findings --fail-on <severity>` for CI: exit 3 when a finding is that severe, 2 when the run is unfinished.
+- Specialists and the coordinator are asked for severity, confidence and category, so findings and SARIF levels are populated.
+- More source extensions are accepted as context (Ruby, PHP, Swift, Kotlin, Scala, Lua, Dart, Elixir, Vue, Svelte, Protobuf, GraphQL and others).
+
+### Changed
+- HTTP 429 is retried up to twice. Calls a provider refused are recorded as `rejected` and made again on `--resume`.
+- Missing API keys are reported before the run starts, and HTTP 401, 402, 404 and 429 errors say what to check.
+- The per-call timeout covers the whole call, not each network read.
+- `batch schedule-run-due` writes to `<runs-root>/<schedule>` and exits 2 when a target fails.
+
+### Fixed
+- `--git-base`/`--git-head` reviews snapshot files from the head commit instead of whatever is checked out.
+- `--git-diff` works when `--repo` is a subdirectory, and ignores `color.ui=always`.
+- Replies cut off at the output limit are refused instead of being repaired and accepted.
+- `batch compare`, `schedule-list`, `schedule-enable`, `schedule-disable` and `schedule-run-due`, which did not work from the CLI.
+- `history rerun` accepts model overrides for intake, advocate and explainer.
+- The estimated Claude Opus 4.6 cost used an outdated price.
+
 ## [0.2.2] - 2026-12-28
 
 ### Added

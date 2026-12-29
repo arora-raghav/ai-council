@@ -25,9 +25,14 @@ from pathlib import Path
 from typing import Any, Self
 from urllib.parse import parse_qs, unquote, urlparse
 
-from .config import ConfigurationError, resolve_configuration, validate_configuration
+from .config import (
+    ConfigurationError,
+    apply_model_overrides,
+    resolve_configuration,
+    validate_configuration,
+)
 from .history import compare_runs, list_runs
-from .ledger import _local_file, save_json
+from .ledger import _local_file, save_json, uncertain_operations
 from .orchestrator import run_council
 from .presets import _no_links, _path_exists_no_follow, apply_preset, list_presets
 from .prompts import ROUNDS
@@ -270,7 +275,7 @@ class CouncilWebApp:
                 str(preset_name),
                 prompt=prompt,
                 home=self.home,
-                model_overrides=model_overrides,
+                model_overrides=None if specialist_roles is not None else model_overrides,
                 context_files=context_files,
                 intake=intake_flag,
                 reasoning=reasoning,
@@ -282,7 +287,7 @@ class CouncilWebApp:
         else:
             config = resolve_configuration(
                 prompt=prompt,
-                model_overrides=model_overrides,
+                model_overrides=None if specialist_roles is not None else model_overrides,
                 context_files=context_files,
                 intake=intake_flag,
                 reasoning=reasoning or "auto",
@@ -302,6 +307,8 @@ class CouncilWebApp:
             config["models"] = composed["models"]
             config["roles"] = composed["roles"]
             config = validate_configuration(config)
+            if model_overrides:
+                config = apply_model_overrides(config, model_overrides)
 
         return config
 
@@ -503,14 +510,11 @@ class CouncilWebApp:
             status = str(state.get("status", ""))
             if status in ("complete", "iteration_limit"):
                 raise ConfigurationError(f"Run is already finished ({status}); use follow-up instead.")
-            if status == "blocked":
+            uncertain = uncertain_operations(state)
+            if uncertain:
                 raise ConfigurationError(
-                    "Run is blocked due to an unknown or failed operation; inspect state.json before resuming."
-                )
-            ops = state.get("operations") if isinstance(state.get("operations"), dict) else {}
-            if any(isinstance(op, dict) and op.get("status") != "done" for op in ops.values()):
-                raise ConfigurationError(
-                    "Run has incomplete or unknown operations; reconcile state.json before resuming."
+                    "Run is blocked by calls with an unknown outcome: " + ", ".join(uncertain)
+                    + f". Allow a second attempt with: ai-council recover --run-dir {run_dir} --retry-unknown"
                 )
             max_iterations = int(state.get("max_iterations", max_iterations))
 
@@ -650,6 +654,9 @@ _INDEX_HTML_TEMPLATE = """<!doctype html>
           <option value="medium" selected>medium</option>
           <option value="high">high</option>
         </select>
+
+        <label for="model-all">Model for every role (optional)</label>
+        <input id="model-all" type="text" placeholder="openrouter/anthropic/claude-sonnet-4-6">
 
         <label for="transport">Transport</label>
         <select id="transport">
@@ -808,11 +815,15 @@ _APP_JS = """(function() {
       actions.appendChild(jsonLink);
       actions.appendChild(sarifLink);
     }
-    if (data.status === "running" || data.status === "prepared") {
+    if (!(data.live && data.live.active) && ["running", "prepared", "blocked"].includes(data.status)) {
       const resumeBtn = el("button", { type: "button", class: "secondary" }, "Resume");
       resumeBtn.addEventListener("click", async () => {
-        await api("/api/runs/" + encodeURIComponent(data.run_id) + "/resume", { method: "POST", body: "{}" });
-        selectRun(data.run_id);
+        try {
+          await api("/api/runs/" + encodeURIComponent(data.run_id) + "/resume", { method: "POST", body: "{}" });
+          selectRun(data.run_id);
+        } catch (err) {
+          alert(err.message);
+        }
       });
       actions.appendChild(resumeBtn);
     }
@@ -886,6 +897,7 @@ _APP_JS = """(function() {
         preset: document.getElementById("preset").value || null,
         reasoning: document.getElementById("reasoning").value,
         transport: document.getElementById("transport").value,
+        models: { all: document.getElementById("model-all").value.trim() },
         repo: document.getElementById("repo").value.trim() || null,
         context_files: document.getElementById("context-files").value.split(/\\r?\\n/).map((s) => s.trim()).filter(Boolean),
         skip_intake: document.getElementById("skip-intake").checked,
@@ -968,12 +980,26 @@ def _make_handler(app: CouncilWebApp) -> type[BaseHTTPRequestHandler]:
                 raise ConfigurationError("Request body must be a JSON object.")
             return data
 
+        def _check_host(self) -> bool:
+            """Refuse DNS-rebound requests, whose Host is a foreign name for this address."""
+            try:
+                host = urlparse("//" + self.headers.get("Host", "")).hostname
+            except ValueError:
+                host = None
+            if host in _LOOPBACK_HOSTS:
+                return True
+            self.close_connection = True
+            self._send_error_json(HTTPStatus.FORBIDDEN, "Unexpected Host header.")
+            return False
+
         def _check_csrf(self) -> None:
             token = self.headers.get("X-CSRF-Token", "")
             if not secrets.compare_digest(token, app.csrf_token):
                 raise PermissionError("Missing or invalid CSRF token.")
 
         def do_GET(self) -> None:
+            if not self._check_host():
+                return
             parsed = urlparse(self.path)
             path = parsed.path
             qs = parse_qs(parsed.query)
@@ -1032,6 +1058,10 @@ def _make_handler(app: CouncilWebApp) -> type[BaseHTTPRequestHandler]:
                 self._send_error_json(HTTPStatus.INTERNAL_SERVER_ERROR, exc)
 
         def do_POST(self) -> None:
+            # A refused request may leave its body unread, so never reuse the connection.
+            self.close_connection = True
+            if not self._check_host():
+                return
             parsed = urlparse(self.path)
             path = parsed.path
             try:

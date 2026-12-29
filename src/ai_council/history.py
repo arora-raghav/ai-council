@@ -19,7 +19,7 @@ from .citations import verify_state_citations
 from .config import (
     DEFAULT_CONFIGURATION,
     ConfigurationError,
-    resolve_configuration,
+    apply_model_overrides,
     validate_configuration,
 )
 from .ledger import _local_file, save_json
@@ -482,7 +482,7 @@ def prepare_rerun(
         if intake is False:
             merged_cfg.pop("intake", None)
         elif intake is True and "intake" not in merged_cfg:
-            merged_cfg["intake"] = {"model": DEFAULT_CONFIGURATION["intake"]["model"]}
+            merged_cfg["intake"] = True
         if reasoning is not None:
             merged_cfg["reasoning"] = reasoning
         if transport is not None:
@@ -490,22 +490,7 @@ def prepare_rerun(
         if base_url is not None:
             merged_cfg["base_url"] = base_url
         if model_overrides:
-            # Reuse resolve_configuration's strict model override validation.
-            probe = resolve_configuration(
-                prompt=prompt,
-                model_overrides=model_overrides,
-                context_files=context_files,
-                intake="intake" in merged_cfg,
-                reasoning=merged_cfg.get("reasoning"),
-                transport=merged_cfg.get("transport"),
-                base_url=merged_cfg.get("base_url"),
-            )
-            for role, model_id in probe["models"].items():
-                if role in merged_cfg["models"]:
-                    merged_cfg["models"][role] = model_id
-            for helper in ("intake", "advocate", "explainer"):
-                if helper in probe and helper in merged_cfg:
-                    merged_cfg[helper]["model"] = probe[helper]["model"]
+            merged_cfg = apply_model_overrides(merged_cfg, model_overrides)
         new_config = validate_configuration(merged_cfg)
 
     roles = tuple(role for role in new_config["models"] if role != "coordinator")

@@ -25,6 +25,13 @@ Use original one-based line numbers. At most 40 lines per item. Do not copy
 the displayed line-number prefixes into quote. Do not cite omitted code.
 """
 
+RATING = """severity is the harm if the finding is ignored; confidence is how well the supplied text
+supports it; category is one or two lowercase words such as security, correctness or cost.
+"""
+RATING_SHAPE = (
+    '"severity":"critical|high|medium|low","confidence":"high|medium|low","category":"..."'
+)
+
 INTAKE = """You review a task before a council works on it; do not answer the task.
 The council is three specialist reviewers and a coordinator. They answer the USER TASK
 once, in writing, from the task text and any context excerpts below. They cannot run
@@ -258,10 +265,10 @@ Develop one to three findings that advance the requested deliverable, with speci
 tradeoffs. Keep findings concise and quote only the essential context.
 {critique}
 Do not claim independent testing, fresh research or executed changes.
-Return this shape (risks and validation are nonempty lists of specific strings):
+{RATING}Return this shape (risks and validation are nonempty lists of specific strings):
 {{"verification_status":"reasoned_only","summary":"...","findings":[
  {{"id":"{role}-1","title":"...","analysis":"...","proposal":"...","rationale":"...","risks":["..."],
- "validation":["..."],"evidence":{evidence_shape}}}],
+ "validation":["..."],{RATING_SHAPE},"evidence":{evidence_shape}}}],
  "peer_responses":[{response}]}}
 peer_responses may be [] only for the first iteration.
 {challenge}HOST VALIDATION FEEDBACK AND COORDINATOR QUESTIONS:
@@ -358,12 +365,12 @@ do not vote on correctness. Include a specific verification plan where needed.
 Use the selected specialist's finding ID. {evidence_instruction}
 Every specialist must contribute to the final recommendation set. A rejected
 idea may appear but at least one recommendation must be propose or verify_first.
-Return this exact shape:
+{RATING}Return this exact shape:
 {{"verification_status":"reasoned_only","complete":{complete_example},"summary":"...",
 "answer":"the full requested deliverable, in the requested format",
 "recommendations":[{{"finding_id":"an actual specialist finding ID","title":"...",
 "decision":"propose|verify_first|reject","rationale":"...",
-"risks":["..."],"validation":["..."],"evidence":{evidence_shape}}}],
+"risks":["..."],"validation":["..."],{RATING_SHAPE},"evidence":{evidence_shape}}}],
 "unresolved":["remaining uncertainty"],
 "next_questions":["concrete question to a named specialist"]{more}}}
 Return 3..6 recommendations. Always include "unresolved" and "next_questions" as JSON lists

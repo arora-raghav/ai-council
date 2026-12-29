@@ -14,6 +14,13 @@ class TransportError(RuntimeError):
     """A safe-to-display transport failure; raw SDK/HTTP/credential details are omitted."""
 
 
+class TransportRejectedError(TransportError):
+    """The provider refused the call or was never reached: no reply was generated or billed.
+
+    Only this failure may be retried without the user's say-so.
+    """
+
+
 class TransportTimeoutError(TimeoutError):
     """The transport call timed out; local stream/process cleanup has been attempted."""
 
