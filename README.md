@@ -107,6 +107,8 @@ Two real runs, recorded live with six models from five vendors, all free or near
 **Everyday decision: "Should I buy a $650k flat now or keep renting and investing?"** (no files)
 - The Devil's Advocate challenged the draft's assumption of a 20% deposit. The coordinator **accepted the objection and changed the answer**: get lender quotes at 10% and 15% down first, and lean towards renting if a move within five years is likely.
 
+Each run also wrote a static `report.html` (no JavaScript, no network requests), and both runs can be browsed in the local web UI (`ai-council ui --open`).
+
 Both reports are honestly labelled **draft, not accepted**: 3 of 20 code citations were only approximate, and one model left out a required field. The host checks list both rather than hiding them.
 
 ---
