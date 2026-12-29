@@ -82,6 +82,37 @@ ai-council --prompt "Review src/api.py" --repo . --context src/api.py --prepare-
 
 ---
 
+## See It Run (live)
+
+<p align="center">
+  <img src="docs/assets/live-run.gif" alt="Live recording of a six-model AI Council reviewing a refund handler: Qwen, GPT-OSS, Nemotron, DeepSeek and Gemini find four planted bugs and a CI gate exits with code 3" width="840" />
+</p>
+
+Two real runs, recorded live with six models from five vendors, all free or nearly free:
+
+| Seat | Model |
+|---|---|
+| Analyst | `groq/qwen/qwen3.8-27b` |
+| Critic | `groq/openai/gpt-oss-120b` |
+| Practical | `openrouter/nvidia/nemotron-3.5-super-vl:free` |
+| Coordinator | `deepseek/deepseek-chat` |
+| Devil's Advocate | `google/gemini-3.5-flash-lite` |
+| Explainer | `openrouter/nvidia/nemotron-3.5-lightning:free` |
+
+**Code: "Is this refund handler safe to ship?"** (22 lines, four planted bugs)
+- Found all four: SQL injection, unchecked zero or negative amounts, a check-then-update race, and paying before the database commit.
+- Voted down one member's unsafe fix (wrapping an external payout in a DB transaction) and rejected the Devil's Advocate's claim that SQLite's lock removes the race, with reasons.
+- `findings --fail-on high` exited with **3**, the code a CI job uses to block a merge.
+
+**Everyday decision: "Should I buy a $650k flat now or keep renting and investing?"** (no files)
+- The Devil's Advocate challenged the draft's assumption of a 20% deposit. The coordinator **accepted the objection and changed the answer**: get lender quotes at 10% and 15% down first, and lean towards renting if a move within five years is likely.
+
+Each run also wrote a static `report.html` (no JavaScript, no network requests), and both runs can be browsed in the local web UI (`ai-council ui --open`).
+
+Both reports are honestly labelled **draft, not accepted**: 3 of 20 code citations were only approximate, and one model left out a required field. The host checks list both rather than hiding them.
+
+---
+
 ## Why AI Council?
 
 | Capability | Single LLM | Naive Multi-Agent Chat | AI Council |
@@ -254,11 +285,26 @@ Run data is stored outside your repository by default (`~/.local/share/ai-counci
 
 ---
 
+## Roadmap
+
+Ordered by what most increases trust that a council beats asking one model. The full plan is in [ROADMAP.md](ROADMAP.md).
+
+| Stage | Focus | Highlights |
+|---|---|---|
+| **Now (v0.3)** | Safe to leave unattended | Spend cap with an estimate shown up front · model fallback for refused calls only · release automation ([#21](https://github.com/arora-raghav/ai-council/issues/21)) |
+| **Next (v0.4)** | Prove it, and go where reviews happen | Public benchmark (council vs a single model on planted issues) · GitHub Action with PR comments, SARIF and `--fail-on` · MCP server for Claude Code, Cursor and other agents |
+| **Later (v0.5+)** | Deeper councils, more decisions | Suggested context you approve · outcome tracking · councils for contracts, vendors, hiring and property · PDF and web input · team decision log with Slack or Teams |
+
+The read-only, text-only boundary will not change: reviewers will never run code, edit files or browse.
+
+---
+
 ## Documentation & Community
 
 - **[Architecture Deep Dive](docs/architecture.md)** — LangGraph state machine, blind rotated critique, SHA-256 citation grounding, `RunLedger`, and `LLMTransport` boundary.
 - **[Windows & Enterprise Setup](docs/windows-enterprise.md)** — PowerShell launchers (`launchers/`), custom pip indices (`PIP_INDEX_URL`), corporate TLS certificates, and Amp workspaces.
 - **[Contributing Guide](CONTRIBUTING.md)** — Development setup, running tests & `ruff`, and pull request checklist ([starter issues](https://github.com/arora-raghav/ai-council/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) · [GitHub Discussions](https://github.com/arora-raghav/ai-council/discussions)).
+- **[Roadmap](ROADMAP.md)** — What comes next and why, in priority order.
 - **[Security Policy](SECURITY.md)** — Threat model, read-only boundaries, and vulnerability reporting.
 
 ## License
