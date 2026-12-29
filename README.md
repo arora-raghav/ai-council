@@ -82,18 +82,32 @@ ai-council --prompt "Review src/api.py" --repo . --context src/api.py --prepare-
 
 ---
 
-## See It Run (live, unedited)
+## See It Run (live)
 
 <p align="center">
-  <img src="docs/assets/live-run.gif" alt="Unedited real-time recording of AI Council reviewing a refund handler: eleven model calls, three cited findings, and a CI gate exiting with code 3" width="840" />
+  <img src="docs/assets/live-run.gif" alt="Live recording of a six-model AI Council reviewing a refund handler: Qwen, GPT-OSS, Nemotron, DeepSeek and Gemini find four planted bugs and a CI gate exits with code 3" width="840" />
 </p>
 
-A real run, recorded in real time against a 22-line refund handler with planted bugs (`--model all=google/gemini-3.5-flash-lite --reasoning medium`):
+Two real runs, recorded live with six models from five vendors, all free or nearly free:
 
-- **11 model calls, about 32k tokens, 27 seconds** from the first call to the report.
-- Found the **SQL injection** (`src/refunds.py:7-9`) and the **check-then-update race** (`src/refunds.py:16-21`); all 10 citations matched the SHA-256 snapshot exactly.
+| Seat | Model |
+|---|---|
+| Analyst | `groq/qwen/qwen3.8-27b` |
+| Critic | `groq/openai/gpt-oss-120b` |
+| Practical | `openrouter/nvidia/nemotron-3.5-super-vl:free` |
+| Coordinator | `deepseek/deepseek-chat` |
+| Devil's Advocate | `google/gemini-3.5-flash-lite` |
+| Explainer | `openrouter/nvidia/nemotron-3.5-lightning:free` |
+
+**Code: "Is this refund handler safe to ship?"** (22 lines, four planted bugs)
+- Found all four: SQL injection, unchecked zero or negative amounts, a check-then-update race, and paying before the database commit.
+- Voted down one member's unsafe fix (wrapping an external payout in a DB transaction) and rejected the Devil's Advocate's claim that SQLite's lock removes the race, with reasons.
 - `findings --fail-on high` exited with **3**, the code a CI job uses to block a merge.
-- The report is labelled **draft, not accepted**: the small model broke two output rules, and the host checks listed both instead of passing them.
+
+**Everyday decision: "Should I buy a $650k flat now or keep renting and investing?"** (no files)
+- The Devil's Advocate challenged the draft's assumption of a 20% deposit. The coordinator **accepted the objection and changed the answer**: get lender quotes at 10% and 15% down first, and lean towards renting if a move within five years is likely.
+
+Both reports are honestly labelled **draft, not accepted**: 3 of 20 code citations were only approximate, and one model left out a required field. The host checks list both rather than hiding them.
 
 ---
 
