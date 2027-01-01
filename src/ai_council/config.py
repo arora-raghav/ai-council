@@ -73,6 +73,9 @@ _HELPER_KEYS = frozenset(("model", "instructions"))
 # the user confirms; a named level is fixed for the run.
 REASONING_LEVELS = ("low", "medium", "high")
 TRANSPORT_MODES = ("api", "amp")
+# Model prefixes that send one seat through a sign-in backend instead of an API key,
+# e.g. ``amp/anthropic/claude-sonnet-4-6`` runs that seat in the user's Amp workspace.
+SIGN_IN_BACKENDS = ("amp",)
 _INPUT_KEYS = frozenset((
     "prompt", "models", "roles", "context_files", "reasoning",
     "transport", "base_url", *_HELPERS,
@@ -192,7 +195,31 @@ def _model(value: object) -> str:
             "models values must be provider/model identifiers for already connected "
             "models, not commands, URLs or credentials."
         )
+    if backend_of(value) == "amp" and value.count("/") != 2:
+        raise ConfigurationError(
+            "An Amp seat names the Amp model after the prefix, e.g. amp/anthropic/claude-sonnet-4-6."
+        )
     return value
+
+
+def backend_of(model: str) -> str:
+    """The backend a model identifier selects: a sign-in backend by prefix, else ``api``."""
+    prefix, sep, _ = model.partition("/")
+    return prefix if sep and prefix in SIGN_IN_BACKENDS else "api"
+
+
+def configuration_models(configuration: dict) -> list[str]:
+    """Every model a configuration calls: council seats, then enabled helpers."""
+    models = list(configuration.get("models", {}).values())
+    models += [configuration[name]["model"] for name in _HELPERS if isinstance(configuration.get(name), dict)]
+    return models
+
+
+def uses_amp(configuration: dict) -> bool:
+    """Whether any call goes to Amp: the run-wide Amp transport or an ``amp/`` seat."""
+    return configuration.get("transport") == "amp" or any(
+        backend_of(model) == "amp" for model in configuration_models(configuration)
+    )
 
 
 def _transport(value: object) -> str:
@@ -313,6 +340,12 @@ def validate_configuration(value: dict) -> dict:
             raise ConfigurationError(f"{name} needs a reasoning level; add reasoning.")
     if "transport" in value:
         normalized["transport"] = _transport(value["transport"])
+        if normalized["transport"] == "amp" and any(
+            backend_of(model) != "api" for model in configuration_models(normalized)
+        ):
+            raise ConfigurationError(
+                "With transport amp every seat already runs on Amp; drop the amp/ prefix from model names."
+            )
     if "base_url" in value:
         normalized["base_url"] = _base_url(value["base_url"])
     return normalized
