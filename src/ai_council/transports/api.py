@@ -13,6 +13,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from ..credentials import lookup_key
+from ..providers import KNOWN_PROVIDERS, custom_provider
 from .base import (
     TransportError,
     TransportRejectedError,
@@ -34,6 +36,7 @@ _COMPATIBLE_PROVIDERS = {
     "deepseek": ("https://api.deepseek.com/chat/completions", "DEEPSEEK_API_KEY"),
     "mistral": ("https://api.mistral.ai/v1/chat/completions", "MISTRAL_API_KEY"),
     "together": ("https://api.together.ai/v1/chat/completions", "TOGETHER_API_KEY"),
+    **{p.id: (p.chat_url, p.env_var) for p in KNOWN_PROVIDERS.values()},
 }
 _OLLAMA_DEFAULT_HOST = "http://localhost:11434"
 # Statuses a provider answers before running the model, so nothing was generated or billed.
@@ -58,10 +61,15 @@ def _is_local_url(url: str) -> bool:
 
 
 def _api_key(model: str, url: str, env_vars: tuple[str, ...]) -> str | None:
-    """The key for ``model``; raises when the endpoint needs one and none is set."""
-    key = next((os.environ[k].strip() for k in env_vars if os.environ.get(k, "").strip()), None)
+    """The key for ``model``; raises when the endpoint needs one and none is set.
+
+    Environment variables come first; a key saved with ``ai-council ui`` Settings is the fallback.
+    """
+    key = lookup_key(env_vars)
     if key is None and not model.startswith("ollama/") and not _is_local_url(url):
-        raise TransportRejectedError("Missing API key: set " + " or ".join(env_vars))
+        raise TransportRejectedError(
+            "Missing API key: set " + " or ".join(env_vars) + " or save a key in ai-council ui Settings"
+        )
     return key
 
 
@@ -107,6 +115,12 @@ def _resolve_route(
             url = _ANTHROPIC_MESSAGES_URL
         return ("anthropic", url, model_name, ("ANTHROPIC_API_KEY", "AI_COUNCIL_API_KEY"))
 
+    custom = custom_provider(provider) if sep else None
+    if custom is not None:
+        # Added in ai-council ui Settings (providers.json). Only its own variable: the shared
+        # AI_COUNCIL_API_KEY is never sent to a user-defined host.
+        return (custom.api_style, custom.endpoint(effective_base_url), model_name, (custom.env_var,))
+
     if effective_base_url:
         url = (
             effective_base_url
@@ -142,7 +156,8 @@ def _resolve_route(
 
     raise TransportError(
         f"Unsupported API provider: {provider or model!r}; configure base_url or use "
-        "anthropic, openai, openrouter, google, groq, deepseek, mistral, together, or ollama"
+        "anthropic, openai, openrouter, google, groq, deepseek, mistral, together, xai, fireworks, cerebras, "
+        "perplexity, ollama, or a provider added in ai-council ui Settings"
     )
 
 

@@ -11,9 +11,10 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from ai_council.config import ConfigurationError
+from ai_council.config import ConfigurationError, resolve_configuration
+from ai_council.presets import apply_preset
 from ai_council.transports.base import TransportRequest, TransportResponse
-from ai_council.web_ui import CouncilWebApp, CouncilWebServer
+from ai_council.web_ui import CouncilWebApp, CouncilWebServer, provider_key_status
 
 
 class _FakeTransport:
@@ -164,8 +165,13 @@ class WebUITests(unittest.TestCase):
 
             status, app_js, _ = _http_text(server.url + "/app.js")
             self.assertEqual(200, status)
-            self.assertNotIn("localStorage", app_js)
+            # Browser storage holds display preferences under one key, never credentials.
             self.assertNotIn("sessionStorage", app_js)
+            self.assertEqual(
+                app_js.count("localStorage"),
+                app_js.count("localStorage.getItem(PREFS_KEY)") + app_js.count("localStorage.setItem(PREFS_KEY,"),
+            )
+            self.assertNotIn("innerHTML", app_js)
 
             # 2. Metadata includes presets, roles, csrf_token
             status, meta = _http_json(server.url + "/api/meta")
@@ -256,6 +262,135 @@ class WebUITests(unittest.TestCase):
                 body={},
             )
             self.assertEqual(400, status)
+
+    def test_per_seat_models_build_the_same_configuration_as_the_cli(self) -> None:
+        app = CouncilWebApp(runs_root=self.runs_root, home=self.home)
+        seats = {
+            "all": "openrouter/anthropic/claude-sonnet-4-6",
+            "analyst": "groq/qwen/qwen3.8-27b",
+            "critic": "groq/openai/gpt-oss-120b",
+            "coordinator": "deepseek/deepseek-chat",
+            "advocate": "google/gemini-3.5-flash-lite",
+            "explainer": "ollama/qwen2.5-coder:32b",
+            "practical": "",
+        }
+        cli_flags = [f"{role}={model}" for role, model in seats.items() if model]
+        prompt = "Is this refund handler safe to ship?"
+
+        from_ui = app._build_configuration(
+            {"prompt": prompt, "models": seats, "reasoning": "medium", "skip_intake": True}
+        )
+        from_cli = resolve_configuration(
+            prompt=prompt, model_overrides=cli_flags, intake=False, reasoning="medium", run_defaults=True
+        )
+        self.assertEqual(from_cli, from_ui)
+        self.assertEqual("openrouter/anthropic/claude-sonnet-4-6", from_ui["models"]["practical"])
+        self.assertEqual("ollama/qwen2.5-coder:32b", from_ui["explainer"]["model"])
+
+        with_preset = app._build_configuration(
+            {"prompt": prompt, "preset": "code-review", "models": seats, "reasoning": "high", "skip_intake": False}
+        )
+        cli_preset = apply_preset(
+            "code-review", prompt=prompt, home=self.home, model_overrides=cli_flags,
+            context_files=[], intake=True, reasoning="high", run_defaults=True,
+        )["configuration"]
+        self.assertEqual(cli_preset, with_preset)
+
+        # The intake seat only exists when the intake is on, exactly like the CLI.
+        with self.assertRaises(ConfigurationError):
+            app._build_configuration(
+                {"prompt": prompt, "models": {"intake": "openai/gpt-5"}, "reasoning": "low", "skip_intake": True}
+            )
+
+    def test_preview_resolves_each_seat_and_the_demo_council(self) -> None:
+        app = CouncilWebApp(runs_root=self.runs_root, home=self.home)
+        meta = app.metadata()
+        self.assertEqual(
+            ["all", "analyst", "critic", "practical", "coordinator", "advocate", "explainer", "intake"],
+            [seat["id"] for seat in meta["seats"]],
+        )
+        preview = app.preview_configuration(
+            {"prompt": "", "models": meta["demo_council"], "reasoning": "medium", "skip_intake": True}
+        )
+        resolved = {seat["id"]: seat["model"] for seat in preview["seats"]}
+        self.assertEqual(meta["demo_council"], resolved)
+        statuses = {seat["id"]: seat["key"]["status"] for seat in preview["seats"]}
+        self.assertEqual("missing", statuses["analyst"])  # GROQ_API_KEY is not set in this test.
+        self.assertIn("GROQ_API_KEY", preview["missing_keys"])
+
+        with patch.dict(os.environ, {"GROQ_API_KEY": "gsk-test-value"}):
+            preview = app.preview_configuration({"models": {"all": "groq/llama-3.3-70b-versatile"}, "reasoning": "low"})
+        self.assertEqual({"set"}, {seat["key"]["status"] for seat in preview["seats"]})
+        self.assertIn("intake", [seat["id"] for seat in preview["seats"]])
+
+        amp = app.preview_configuration({"models": {"all": "groq/x"}, "reasoning": "low", "transport": "amp"})
+        self.assertEqual({"amp"}, {seat["key"]["status"] for seat in amp["seats"]})
+        self.assertEqual([], amp["missing_keys"])
+
+        with self.assertRaises(ConfigurationError):
+            app.preview_configuration({"models": {"analyst": "https://evil.example/model"}, "reasoning": "low"})
+        self.assertEqual([], list(self.runs_root.iterdir()))  # Previews never create runs.
+
+    def test_provider_status_never_returns_key_material(self) -> None:
+        secrets_in_env = {
+            "ANTHROPIC_API_KEY": "sk-ant-very-secret-value-123456",
+            "GROQ_API_KEY": "  gsk_another_secret_987654  ",
+            "AI_COUNCIL_API_KEY": "",
+            "GEMINI_API_KEY": "",
+            "GOOGLE_API_KEY": "",
+        }
+        with patch.dict(os.environ, secrets_in_env):
+            statuses = {item["id"]: item for item in provider_key_status()}
+            app = CouncilWebApp(runs_root=self.runs_root, home=self.home)
+            with CouncilWebServer(app, host="127.0.0.1", port=0) as server:
+                _, providers = _http_json(server.url + "/api/providers")
+                _, meta = _http_json(server.url + "/api/meta")
+                _, preview = _http_json(
+                    server.url + "/api/preview",
+                    method="POST",
+                    headers={"X-CSRF-Token": app.csrf_token, "Content-Type": "application/json"},
+                    body={"models": {"all": "anthropic/claude-sonnet-4-6"}, "reasoning": "low"},
+                )
+        self.assertEqual("set", statuses["anthropic"]["status"])
+        self.assertEqual("ANTHROPIC_API_KEY", statuses["anthropic"]["set_by"])
+        self.assertEqual("set", statuses["openai"]["status"])  # from setUp
+        self.assertEqual("missing", statuses["google"]["status"])
+        self.assertEqual("not_needed", statuses["ollama"]["status"])
+        self.assertEqual(providers["providers"], list(statuses.values()))
+        for payload in (providers, meta, preview, statuses):
+            text = json.dumps(payload)
+            for value in ("sk-ant-very-secret", "gsk_another_secret", "sk-super-secret", "123456", "987654"):
+                self.assertNotIn(value, text)
+        allowed_keys = {"id", "label", "example_model", "status", "env_vars", "set_by", "kind"}
+        for item in providers["providers"]:
+            self.assertEqual(allowed_keys, set(item))
+
+    def test_preview_endpoint_enforces_csrf_and_host_checks(self) -> None:
+        app = CouncilWebApp(runs_root=self.runs_root, home=self.home)
+        with CouncilWebServer(app, host="127.0.0.1", port=0) as server:
+            status, err = _http_json(server.url + "/api/preview", method="POST", body={"reasoning": "low"})
+            self.assertEqual(403, status)
+            self.assertIn("CSRF", err["error"])
+
+            good = {"X-CSRF-Token": app.csrf_token, "Content-Type": "application/json"}
+            status, _ = _http_json(
+                server.url + "/api/preview", method="POST", body={"reasoning": "low"},
+                headers={**good, "Host": "attacker.example"},
+            )
+            self.assertEqual(403, status)
+            status, _ = _http_json(server.url + "/api/providers", headers={"Host": "attacker.example"})
+            self.assertEqual(403, status)
+
+            status, preview = _http_json(server.url + "/api/preview", method="POST", body={"reasoning": "low"}, headers=good)
+            self.assertEqual(200, status)
+            self.assertEqual("coordinator", preview["seats"][3]["id"])
+
+            status, err = _http_json(
+                server.url + "/api/preview", method="POST", headers=good,
+                body={"reasoning": "auto", "skip_intake": True},
+            )
+            self.assertEqual(400, status)
+            self.assertIn("intake", err["error"])
 
     def test_blocked_run_cannot_resume_or_follow_up(self) -> None:
         app = CouncilWebApp(runs_root=self.runs_root, home=self.home)

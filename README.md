@@ -273,6 +273,20 @@ ai-council batch run --spec ./batch.json --runs-root ./runs/batch --yes
 
 Replies that are already saved are never paid for again.
 
+### Local Web UI (`ai-council ui`)
+
+`ai-council ui --open` serves a page on `127.0.0.1` for starting runs and reading their reports. It checks the `Host` header and a per-session CSRF token, uses a strict Content Security Policy, and loads nothing from the network.
+
+![AI Council web UI home](docs/design/web-ui/home.jpg)
+
+- **Home:** what the council does and how, with the seating chart, the pipeline, the seats and your saved runs.
+- **New run:** a model for each seat (Analyst, Critic, Practical, Coordinator, Devil's Advocate, Explainer, Intake) plus an "All seats" default, the same as `--model role=provider/model` and `--model all=...`. One click fills in the six-vendor council from the live demo. A preview shows each seat's model and whether its provider key is set.
+- **Reports:** the plain-language answer, the council's answer, recommendations with evidence, disagreements, Devil's Advocate objections and verdicts, follow-up questions, and the models, calls, tokens and estimated cost of the run. Live progress while a run is going.
+- **Settings:** save, replace, test or remove a key per provider; theme (system, light or dark), density, report section order, and defaults for new runs (saved in this browser).
+- **Add provider:** add a known OpenAI-compatible API (xAI `XAI_API_KEY`, Fireworks `FIREWORKS_API_KEY`, Cerebras `CEREBRAS_API_KEY`, Perplexity `PERPLEXITY_API_KEY`; these also work from the CLI without adding them, e.g. `--model critic=xai/grok-4`) or a custom OpenAI- or Anthropic-compatible endpoint with a name, an ID used as the model prefix, a base URL and an optional key. Custom endpoints are saved in `providers.json` beside `credentials.json` (0600, no keys inside) and work from the CLI too: `--model analyst=mygw/some-model`. Their key is `<ID>_API_KEY` (for `my-gw`, `MY_GW_API_KEY`), from the environment or saved in Settings; the shared `AI_COUNCIL_API_KEY` is never sent to a custom host. Base URLs must be `https://` (plain `http://` only for localhost), without credentials, query or fragment.
+
+**Saved keys.** Keys entered in Settings are stored in `credentials.json` in the AI Council home directory (see below; never in your repository), written with owner-only permissions (0600). They are never shown again, returned by the API or logged. Environment variables always take precedence: the provider's own variable, then `AI_COUNCIL_API_KEY`, then the saved key. "Test" lists the provider's models, which costs no tokens.
+
 ### Machine-Readable Reports (`report.json` & `report.sarif`)
 
 Every completed or partial council run writes `report.json` (`schema_version: "ai-council-report-v1"`) alongside `report.md` and `report.html`. Each JSON report contains `run_id`, `status`, `snapshot_sha256`, `models`, `citations` verification summary, structured `findings` (with `finding_id`, `title`, `decision`, `severity`, `confidence`, `category`, `status`, `evidence`, and `risks`), `disagreements`, `unresolved`, and `usage` availability metadata without exposing credentials or local environment secrets. Use `ai-council report --run-dir <dir> --format sarif` (or `--sarif` on `run`) to emit SARIF 2.1.0 for CI code-scanning integration.

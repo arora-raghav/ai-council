@@ -1,10 +1,16 @@
 """Thin, local-only stdlib web UI over AI Council's CLI pipeline and ``state.json``.
 
 Zero runtime dependencies beyond the Python standard library and existing
-``ai_council`` modules. Binds strictly to loopback (``127.0.0.1`` / ``localhost`` /
-``::1``), never stores or displays API keys or credentials, never exposes
-remote tools or repository editing, and derives all persisted run state from
-``state.json`` and ``manifest.json``.
+``ai_council`` modules. The page, stylesheet, script and font are package data in
+``ai_council/web`` and are served from this process only (no CDN, no build step).
+Binds strictly to loopback (``127.0.0.1`` / ``localhost`` / ``::1``), checks the
+``Host`` header and a per-process CSRF token, never exposes remote tools or
+repository editing, and derives all persisted run state from ``state.json`` and
+``manifest.json``.
+
+API keys can be saved from Settings (see :mod:`ai_council.credentials`). They are
+accepted only by CSRF-checked POST requests and are never returned, logged or
+rendered: responses report only whether a key is set, where from, and when it was saved.
 """
 
 from __future__ import annotations
@@ -12,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import html
 import json
+import os
 import re
 import secrets
 import threading
@@ -21,15 +28,32 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
 from pathlib import Path
 from typing import Any, Self
 from urllib.parse import parse_qs, unquote, urlparse
 
+import httpx
+
+from . import providers as providers_mod
 from .config import (
+    _HELPERS,
+    DEFAULT_GENERAL_MODELS,
     ConfigurationError,
     apply_model_overrides,
     resolve_configuration,
     validate_configuration,
+)
+from .credentials import (
+    SAVABLE_ENV_VARS,
+    CredentialError,
+    credentials_path,
+    key_source,
+    lookup_key,
+    remove_key,
+    save_key,
+    saved_key_metadata,
+    validate_key,
 )
 from .history import compare_runs, list_runs
 from .ledger import _local_file, save_json, uncertain_operations
@@ -47,6 +71,7 @@ from .transports import (
     TransportTimeoutError,
     build_transport,
 )
+from .transports.api import _is_local_url, _resolve_route
 from .usage import aggregate_usage
 from .workspace import current_origin, get_runs_dir
 
@@ -57,11 +82,277 @@ _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _UI_CSP = (
     "default-src 'self'; "
     "script-src 'self'; "
-    "style-src 'self' 'unsafe-inline'; "
+    "style-src 'self'; "
+    "font-src 'self'; "
+    "img-src 'self'; "
+    "connect-src 'self'; "
     "object-src 'none'; "
     "base-uri 'none'; "
+    "form-action 'self'; "
     "frame-ancestors 'none'"
 )
+
+# Files served from the ``ai_council/web`` package folder: URL path -> (file, content type).
+_STATIC_FILES = {
+    "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+    "/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/fonts/schibsted-grotesk.woff2": ("fonts/schibsted-grotesk.woff2", "font/woff2"),
+}
+_CSRF_PLACEHOLDER = "__CSRF_TOKEN__"
+
+
+def _web_asset(name: str) -> bytes:
+    """Bytes of a file in the packaged ``ai_council/web`` folder."""
+    return resources.files("ai_council").joinpath("web", *name.split("/")).read_bytes()
+
+
+# Council seats in display order, with the CLI's role names (``--model <id>=provider/model``).
+# "all" is the CLI's ``all=`` override: it fills every seat left blank.
+_SEATS = (
+    ("all", "All seats", "Default for every seat left blank"),
+    ("analyst", "Analyst", "Compares the credible options"),
+    ("critic", "Critic", "Challenges assumptions and claims"),
+    ("practical", "Practical", "Checks effort, steps and validation"),
+    ("coordinator", "Coordinator", "Synthesizes the final answer"),
+    ("advocate", "Devil's Advocate", "Argues against the draft answer"),
+    ("explainer", "Explainer", "Rewrites the answer in plain language"),
+    ("intake", "Intake", "Asks clarifying questions first"),
+)
+_SEAT_LABELS = {seat_id: label for seat_id, label, _ in _SEATS}
+
+# The six-model, five-vendor council from the README's live demo.
+_DEMO_COUNCIL = {
+    "analyst": "groq/qwen/qwen3.8-27b",
+    "critic": "groq/openai/gpt-oss-120b",
+    "practical": "openrouter/nvidia/nemotron-3.5-super-vl:free",
+    "coordinator": "deepseek/deepseek-chat",
+    "advocate": "google/gemini-3.5-flash-lite",
+    "explainer": "openrouter/nvidia/nemotron-3.5-lightning:free",
+}
+
+# Providers the API transport routes, with an example model ID (README "Model Backends").
+# The first variable ``_resolve_route`` lists for the example model is the one a saved key is stored under.
+_PROVIDERS = (
+    ("openai", "OpenAI", "openai/gpt-5"),
+    ("anthropic", "Anthropic", "anthropic/claude-sonnet-4-6"),
+    ("google", "Google Gemini", "google/gemini-2.5-pro"),
+    ("openrouter", "OpenRouter", "openrouter/anthropic/claude-sonnet-4-6"),
+    ("groq", "Groq", "groq/llama-3.3-70b-versatile"),
+    ("deepseek", "DeepSeek", "deepseek/deepseek-chat"),
+    ("mistral", "Mistral", "mistral/mistral-large-latest"),
+    ("together", "Together AI", "together/meta-llama/Llama-3.3-70B-Instruct-Turbo"),
+    ("ollama", "Local Ollama", "ollama/qwen2.5-coder:32b"),
+)
+
+
+def _provider_rows() -> list[dict[str, Any]]:
+    """Providers shown in Settings: the built-in list, known providers the user added (or has a key for),
+    then custom endpoints. Each row has ``id``, ``label``, ``example_model`` and ``kind``."""
+    rows: list[dict[str, Any]] = [
+        {"id": pid, "label": label, "example_model": example, "kind": "builtin"} for pid, label, example in _PROVIDERS
+    ]
+    enabled = set(providers_mod.enabled_known())
+    saved = saved_key_metadata()
+    for known in providers_mod.KNOWN_PROVIDERS.values():
+        if known.id in enabled or _env_is_set(known.env_var) or known.env_var in saved:
+            rows.append({"id": known.id, "label": known.label, "example_model": known.example_model, "kind": "known"})
+    for custom in providers_mod.custom_providers().values():
+        rows.append(
+            {
+                "id": custom.slug,
+                "label": custom.label,
+                "example_model": custom.example_model or f"{custom.slug}/<model>",
+                "kind": "custom",
+                "custom": custom.public(),
+            }
+        )
+    return rows
+
+
+def _provider_row(provider_id: Any) -> dict[str, Any]:
+    if isinstance(provider_id, str):
+        for row in _provider_rows():
+            if row["id"] == provider_id:
+                return row
+        if provider_id in providers_mod.KNOWN_PROVIDERS:
+            known = providers_mod.KNOWN_PROVIDERS[provider_id]
+            return {"id": known.id, "label": known.label, "example_model": known.example_model, "kind": "known"}
+    raise CredentialError("Unknown provider.")
+
+
+def _model_suggestions() -> list[str]:
+    models = [
+        *DEFAULT_GENERAL_MODELS.values(),
+        *(model for model, _ in _HELPERS.values()),
+        *_DEMO_COUNCIL.values(),
+        "anthropic/claude-opus-4-6",
+        "deepseek/deepseek-reasoner",
+        *(row["example_model"] for row in _provider_rows() if "<" not in row["example_model"]),
+    ]
+    return sorted(dict.fromkeys(models))
+
+
+def _env_is_set(name: str) -> bool:
+    return bool(os.environ.get(name, "").strip())
+
+
+def _key_status(model: str, *, base_url: str | None = None, transport: str | None = None) -> dict[str, Any]:
+    """Whether ``model`` has an API key, from the environment or saved: variable names only, never values."""
+    if transport == "amp":
+        return {"status": "amp", "env_vars": []}
+    try:
+        _, url, _, env_vars = _resolve_route(model, base_url)
+    except TransportError:
+        return {"status": "unsupported", "env_vars": []}
+    source = key_source(env_vars)
+    set_by = source[0] if source else None
+    if set_by is not None:
+        status = "set"
+    elif model.startswith("ollama/") or _is_local_url(url):
+        status = "not_needed"
+    else:
+        status = "missing"
+    return {"status": status, "env_vars": list(env_vars), "set_by": set_by}
+
+
+def _route_model(row: dict[str, Any]) -> str:
+    return row["example_model"] if "<" not in row["example_model"] else f"{row['id']}/model"
+
+
+def provider_key_status() -> list[dict[str, Any]]:
+    """Each API provider and whether its key is set; reports variable names only."""
+    result = []
+    for row in _provider_rows():
+        result.append(
+            {
+                "id": row["id"],
+                "label": row["label"],
+                "example_model": row["example_model"],
+                "kind": row["kind"],
+                **_key_status(_route_model(row)),
+            }
+        )
+    return result
+
+
+def _provider_env_vars(provider_id: str) -> tuple[str, ...]:
+    return _resolve_route(_route_model(_provider_row(provider_id)), None)[3]
+
+
+def _savable_env_var(provider_id: Any) -> str:
+    """The variable a key for ``provider_id`` is saved under (its own variable, never the shared fallback)."""
+    if not isinstance(provider_id, str):
+        raise CredentialError("provider must be a provider ID.")
+    env_var = _provider_env_vars(provider_id)[0]
+    if env_var not in SAVABLE_ENV_VARS and env_var not in providers_mod.custom_env_vars():
+        raise CredentialError("This provider does not need a key.")
+    return env_var
+
+
+def credentials_payload() -> dict[str, Any]:
+    """Per provider: where its key comes from and whether one is saved. Never key values."""
+    saved = saved_key_metadata()
+    custom_vars = providers_mod.custom_env_vars()
+    providers = []
+    shown: set[str] = set()
+    for row in _provider_rows():
+        provider_id = row["id"]
+        shown.add(provider_id)
+        env_vars = _provider_env_vars(provider_id)
+        own = env_vars[0] if env_vars and (env_vars[0] in SAVABLE_ENV_VARS or env_vars[0] in custom_vars) else None
+        in_env = next((name for name in env_vars if _env_is_set(name)), None)
+        entry = saved.get(own) if own else None
+        item = {
+            "id": provider_id,
+            "label": row["label"],
+            "kind": row["kind"],
+            "example_model": row["example_model"],
+            "env_var": own,
+            "env_vars": list(env_vars),
+            "savable": own is not None,
+            "in_environment": in_env,
+            "saved": entry is not None,
+            "saved_at": entry.get("saved_at") if entry else None,
+            "testable": _key_check(provider_id) is not None,
+        }
+        if row["kind"] == "custom":
+            item["custom"] = row["custom"]
+        providers.append(item)
+    available = [
+        {"id": k.id, "label": k.label, "env_var": k.env_var, "example_model": k.example_model}
+        for k in providers_mod.KNOWN_PROVIDERS.values()
+        if k.id not in shown
+    ]
+    return {
+        "path": str(credentials_path()),
+        "providers_path": str(providers_mod.providers_path()),
+        "providers": providers,
+        "available": available,
+    }
+
+
+# Free, read-only endpoints that confirm a key is accepted without running a model (no tokens are used).
+_KEY_CHECKS: dict[str, tuple[str, str]] = {
+    "openai": ("https://api.openai.com/v1/models", "bearer"),
+    "anthropic": ("https://api.anthropic.com/v1/models", "anthropic"),
+    "google": ("https://generativelanguage.googleapis.com/v1beta/openai/models", "bearer"),
+    "openrouter": ("https://openrouter.ai/api/v1/key", "bearer"),
+    "groq": ("https://api.groq.com/openai/v1/models", "bearer"),
+    "deepseek": ("https://api.deepseek.com/models", "bearer"),
+    "mistral": ("https://api.mistral.ai/v1/models", "bearer"),
+    "together": ("https://api.together.ai/v1/models", "bearer"),
+    **{k.id: (k.models_url, "bearer") for k in providers_mod.KNOWN_PROVIDERS.values() if k.models_url},
+}
+
+
+def _key_check(provider_id: str) -> tuple[str, str] | None:
+    if provider_id in _KEY_CHECKS:
+        return _KEY_CHECKS[provider_id]
+    custom = providers_mod.custom_provider(provider_id)
+    if custom is not None:
+        return custom.models_url(), ("anthropic" if custom.api_style == "anthropic" else "bearer")
+    return None
+
+
+def check_provider_key(
+    provider_id: Any,
+    *,
+    client_factory: Callable[[], httpx.Client] | None = None,
+) -> dict[str, Any]:
+    """Ask the provider whether its key is accepted, using a model-list endpoint that costs nothing.
+
+    Returns ``{"provider", "ok", "message"}``. Neither the key nor the provider's response body is returned.
+    """
+    check = _key_check(provider_id) if isinstance(provider_id, str) else None
+    if check is None:
+        raise CredentialError("This provider has no free key check.")
+    url, scheme = check
+    key = lookup_key(_provider_env_vars(provider_id))
+    if not key and not _is_local_url(url):
+        return {"provider": provider_id, "ok": False, "message": "No key is set for this provider."}
+    headers: dict[str, str] = {}
+    if key:
+        headers = {"anthropic-version": "2023-06-01", "x-api-key": key} if scheme == "anthropic" else {
+            "authorization": f"Bearer {key}"
+        }
+    factory = client_factory or (lambda: httpx.Client(timeout=10.0, follow_redirects=False))
+    try:
+        with factory() as client:
+            response = client.get(url, headers=headers)
+    except httpx.TimeoutException:
+        return {"provider": provider_id, "ok": False, "message": "The provider did not answer within 10 seconds."}
+    except httpx.HTTPError:
+        return {"provider": provider_id, "ok": False, "message": "Could not reach the provider. Check the connection."}
+    code = response.status_code
+    if 200 <= code < 300:
+        return {"provider": provider_id, "ok": True, "message": "Key accepted."}
+    if code in (401, 403):
+        message = "The provider rejected this key."
+    elif code == 429:
+        message = "The provider is rate limiting this key; it may still be valid."
+    else:
+        message = f"The provider answered with HTTP {code}."
+    return {"provider": provider_id, "ok": False, "message": message}
 
 
 def _validate_loopback_host(host: str) -> str:
@@ -112,6 +403,7 @@ def _safe_error_message(exc: BaseException) -> str:
     if isinstance(
         exc,
         (
+            CredentialError,
             ConfigurationError,
             SourcePackError,
             TransportError,
@@ -204,6 +496,7 @@ class CouncilWebApp:
         self.transport_factory = transport_factory or build_transport
         self.csrf_token = secrets.token_urlsafe(24)
         self.jobs = _JobTracker()
+        self.http_client_factory: Callable[[], httpx.Client] | None = None
 
     def metadata(self) -> dict[str, Any]:
         return {
@@ -212,7 +505,128 @@ class CouncilWebApp:
             "presets": list_presets(home=self.home),
             "roles": list_roles(home=self.home),
             "reasoning_levels": ["auto", "low", "medium", "high"],
+            "reasoning_rounds": dict(ROUNDS),
             "transports": ["api", "amp"],
+            "seats": [
+                {
+                    "id": seat_id,
+                    "label": label,
+                    "description": description,
+                    "default_model": (
+                        DEFAULT_GENERAL_MODELS.get(seat_id)
+                        or (_HELPERS[seat_id][0] if seat_id in _HELPERS else None)
+                    ),
+                }
+                for seat_id, label, description in _SEATS
+            ],
+            "demo_council": dict(_DEMO_COUNCIL),
+            "model_suggestions": _model_suggestions(),
+        }
+
+    def providers_payload(self) -> dict[str, Any]:
+        return {"providers": provider_key_status()}
+
+    def credentials_payload(self) -> dict[str, Any]:
+        return credentials_payload()
+
+    def save_credential(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Save a key sent from Settings. The response describes the stored state, never the key."""
+        env_var = _savable_env_var(body.get("provider"))
+        save_key(env_var, body.get("key") if isinstance(body.get("key"), str) else "")
+        return credentials_payload()
+
+    def remove_credential(self, body: dict[str, Any]) -> dict[str, Any]:
+        remove_key(_savable_env_var(body.get("provider")))
+        return credentials_payload()
+
+    def check_credential(self, body: dict[str, Any]) -> dict[str, Any]:
+        return check_provider_key(body.get("provider"), client_factory=self.http_client_factory)
+
+    def add_provider(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Add a known provider or a custom endpoint, optionally with its key. Never echoes the key."""
+        raw_key = body.get("key")
+        key = validate_key(raw_key) if isinstance(raw_key, str) and raw_key.strip() else None
+        if raw_key is not None and not isinstance(raw_key, str):
+            raise CredentialError("The key must be text.")
+        kind = body.get("kind")
+        if kind == "known":
+            known = providers_mod.enable_known(body.get("id"))
+            env_var, provider_id = known.env_var, known.id
+        elif kind == "custom":
+            custom = providers_mod.add_custom(
+                slug=body.get("slug"),
+                label=body.get("label"),
+                base_url=body.get("base_url"),
+                api_style=body.get("api_style"),
+                example_model=body.get("example_model"),
+            )
+            env_var, provider_id = custom.env_var, custom.slug
+        else:
+            raise CredentialError("kind must be known or custom.")
+        if key is not None:
+            save_key(env_var, key)
+        return {"added": provider_id, **credentials_payload()}
+
+    def update_provider(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Edit a custom provider's name, base URL, API style or example model."""
+        slug = body.get("slug")
+        current = providers_mod.custom_provider(slug) if isinstance(slug, str) else None
+        if current is None:
+            raise CredentialError("Unknown provider.")
+        providers_mod.add_custom(
+            slug=slug,
+            label=body.get("label", current.label),
+            base_url=body.get("base_url", current.base_url),
+            api_style=body.get("api_style", current.api_style),
+            example_model=body.get("example_model", current.example_model),
+            replace=True,
+        )
+        return credentials_payload()
+
+    def remove_provider(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Remove a custom provider or hide a known one, deleting its saved key too."""
+        provider_id = body.get("provider")
+        if isinstance(provider_id, str) and providers_mod.custom_provider(provider_id) is not None:
+            remove_key(providers_mod.custom_env_var(provider_id))
+            providers_mod.remove_custom(provider_id)
+        elif isinstance(provider_id, str) and provider_id in providers_mod.KNOWN_PROVIDERS:
+            remove_key(providers_mod.KNOWN_PROVIDERS[provider_id].env_var)
+            providers_mod.disable_known(provider_id)
+        else:
+            raise CredentialError("Only added providers can be removed.")
+        return credentials_payload()
+
+    def preview_configuration(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Resolve a new-run form exactly as ``create_run`` would, without creating anything."""
+        if not isinstance(body, dict):
+            raise ConfigurationError("Request body must be a JSON object.")
+        draft = dict(body)
+        prompt = draft.get("prompt")
+        if not isinstance(prompt, str) or not prompt.strip():
+            draft["prompt"] = "Preview"
+        config = self._build_configuration(draft)
+        base_url = config.get("base_url")
+        transport = config.get("transport")
+        seats: list[dict[str, Any]] = []
+        specialists = [role for role in config["models"] if role != "coordinator"]
+        for role in [*specialists, "coordinator"]:
+            seats.append({"id": role, "label": _SEAT_LABELS.get(role, role.replace("_", " ").title()),
+                          "model": config["models"][role]})
+        for helper in ("advocate", "explainer", "intake"):
+            if helper in config:
+                seats.append({"id": helper, "label": _SEAT_LABELS[helper], "model": config[helper]["model"]})
+        for seat in seats:
+            seat["key"] = _key_status(seat["model"], base_url=base_url, transport=transport)
+        return {
+            "seats": seats,
+            "reasoning": config.get("reasoning"),
+            "transport": transport or "api",
+            "missing_keys": sorted({
+                name
+                for seat in seats
+                if seat["key"]["status"] == "missing"
+                for name in seat["key"]["env_vars"][:1]
+            }),
         }
 
     def list_runs_payload(
@@ -583,348 +997,11 @@ def _resolve_run_dir_for_create(runs_root: Path, run_id: str) -> Path:
     return candidate
 
 
-_INDEX_HTML_TEMPLATE = """<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI Council Local UI</title>
-<style>
-  :root {
-    --bg: #f6f7f9;
-    --card: #ffffff;
-    --text: #17212b;
-    --muted: #5a6572;
-    --border: #dce2e8;
-    --accent: #0f52ba;
-    --ok: #157347;
-    --warn: #b45309;
-    --bad: #b42318;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, sans-serif; color: var(--text); background: var(--bg); }
-  header { background: var(--card); border-bottom: 1px solid var(--border); padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; }
-  header h1 { margin: 0; font-size: 18px; }
-  .note { color: var(--muted); font-size: 12px; }
-  main { max-width: 1180px; margin: 18px auto; padding: 0 16px; display: grid; grid-template-columns: 380px 1fr; gap: 16px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 16px; }
-  h3 { margin: 14px 0 6px; font-size: 14px; }
-  label { display: block; font-weight: 600; margin: 10px 0 4px; font-size: 12px; }
-  input[type="text"], textarea, select { width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; font: inherit; }
-  textarea { min-height: 90px; resize: vertical; }
-  button { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; font: inherit; font-weight: 600; }
-  button.secondary { background: #e9eef5; color: var(--text); }
-  button:disabled { opacity: 0.55; cursor: not-allowed; }
-  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #eef2f6; }
-  .badge.complete { background: #e6f4ea; color: var(--ok); }
-  .badge.blocked, .badge.error { background: #fdecea; color: var(--bad); }
-  .badge.running { background: #e8f0fe; color: var(--accent); }
-  .run-item { border-top: 1px solid var(--border); padding: 10px 0; cursor: pointer; }
-  .run-item:first-child { border-top: 0; }
-  pre { background: #f2f4f7; padding: 10px; border-radius: 6px; overflow: auto; white-space: pre-wrap; font-size: 12px; }
-  .error-box { background: #fdecea; color: var(--bad); padding: 8px 10px; border-radius: 6px; margin-top: 8px; display: none; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
-</style>
-</head>
-<body data-csrf="__CSRF_TOKEN__">
-<header>
-  <div>
-    <h1>AI Council</h1>
-    <div class="note">Local-only interface over <code>state.json</code>. Read-only, text-only model calls. Keys come only from local environment variables.</div>
-  </div>
-  <div class="note" id="runs-root-label"></div>
-</header>
-<main>
-  <section>
-    <div class="card">
-      <h2>New Council Run</h2>
-      <form id="new-run-form">
-        <label for="prompt">Task / Proposition</label>
-        <textarea id="prompt" required placeholder="Compare tradeoffs or review selected files..."></textarea>
-
-        <label for="preset">Preset</label>
-        <select id="preset"><option value="">(Default council)</option></select>
-
-        <label for="reasoning">Reasoning Level</label>
-        <select id="reasoning">
-          <option value="auto">auto</option>
-          <option value="low">low</option>
-          <option value="medium" selected>medium</option>
-          <option value="high">high</option>
-        </select>
-
-        <label for="model-all">Model for every role (optional)</label>
-        <input id="model-all" type="text" placeholder="openrouter/anthropic/claude-sonnet-4-6">
-
-        <label for="transport">Transport</label>
-        <select id="transport">
-          <option value="api">api</option>
-          <option value="amp">amp</option>
-        </select>
-
-        <label for="repo">Repo Path (optional, needed for context files)</label>
-        <input id="repo" type="text" placeholder="/path/to/repo">
-
-        <label for="context-files">Context Files (one relative path per line)</label>
-        <textarea id="context-files" placeholder="src/app.py"></textarea>
-
-        <div class="row" style="margin-top:8px;">
-          <label style="margin:0;font-weight:normal;"><input id="skip-intake" type="checkbox"> Skip intake questions</label>
-          <label style="margin:0;font-weight:normal;"><input id="prepare-only" type="checkbox"> Prepare snapshot only</label>
-        </div>
-
-        <div class="row" style="margin-top:12px;">
-          <button type="submit">Start Run</button>
-        </div>
-        <div class="error-box" id="form-error"></div>
-      </form>
-    </div>
-
-    <div class="card">
-      <h2>Saved Runs</h2>
-      <div class="row" style="margin-bottom:8px;">
-        <input id="history-query" type="text" placeholder="Filter by prompt, model, or id..." style="flex:1;">
-        <select id="history-status" style="width:110px;">
-          <option value="">All</option>
-          <option value="complete">complete</option>
-          <option value="blocked">blocked</option>
-          <option value="running">running</option>
-          <option value="iteration_limit">iteration_limit</option>
-        </select>
-      </div>
-      <div id="runs-list" class="note">Loading...</div>
-    </div>
-  </section>
-
-  <section>
-    <div class="card" id="detail-card">
-      <h2>Run Details</h2>
-      <p class="note">Select a saved run or start a new run to inspect live progress, recommendations, disagreements, Devil's Advocate objections, citations, and Markdown/JSON reports.</p>
-      <div id="run-detail"></div>
-    </div>
-  </section>
-</main>
-<script src="/app.js"></script>
-</body>
-</html>
-"""
-
-_APP_JS = """(function() {
-  const csrf = document.body.dataset.csrf || "";
-  let currentRunId = null;
-  let pollTimer = null;
-
-  function el(tag, attrs, text) {
-    const node = document.createElement(tag);
-    if (attrs) {
-      Object.entries(attrs).forEach(([k, v]) => {
-        if (k === "class") node.className = v;
-        else node.setAttribute(k, v);
-      });
-    }
-    if (text !== undefined && text !== null) node.textContent = String(text);
-    return node;
-  }
-
-  async function api(path, options) {
-    const opts = Object.assign({ headers: {} }, options || {});
-    if (opts.method && opts.method !== "GET") {
-      opts.headers["X-CSRF-Token"] = csrf;
-      opts.headers["Content-Type"] = "application/json";
-    }
-    const resp = await fetch(path, opts);
-    const contentType = resp.headers.get("content-type") || "";
-    const data = contentType.includes("application/json") ? await resp.json() : await resp.text();
-    if (!resp.ok) {
-      const msg = (data && data.error) ? data.error : ("HTTP " + resp.status);
-      throw new Error(msg);
-    }
-    return data;
-  }
-
-  async function loadMeta() {
-    const meta = await api("/api/meta");
-    document.getElementById("runs-root-label").textContent = "Runs: " + meta.runs_root;
-    const presetSel = document.getElementById("preset");
-    meta.presets.forEach((p) => {
-      presetSel.appendChild(el("option", { value: p.name }, p.name + (p.builtin ? " (built-in)" : "")));
-    });
-  }
-
-  async function loadRuns() {
-    const q = document.getElementById("history-query").value.trim();
-    const st = document.getElementById("history-status").value;
-    const params = new URLSearchParams();
-    if (q) params.set("query", q);
-    if (st) params.set("status", st);
-    const data = await api("/api/runs?" + params.toString());
-    const box = document.getElementById("runs-list");
-    box.innerHTML = "";
-    if (!data.runs.length) {
-      box.appendChild(el("p", { class: "note" }, "No saved runs match."));
-      return;
-    }
-    data.runs.forEach((run) => {
-      const row = el("div", { class: "run-item" });
-      const head = el("div", { class: "row" });
-      head.appendChild(el("span", { class: "badge " + run.status }, run.status));
-      head.appendChild(el("strong", null, run.folder));
-      row.appendChild(head);
-      row.appendChild(el("div", { class: "note" }, (run.prompt || "").slice(0, 120)));
-      row.addEventListener("click", () => selectRun(run.folder));
-      box.appendChild(row);
-    });
-  }
-
-  async function selectRun(runId) {
-    currentRunId = runId;
-    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
-    const data = await api("/api/runs/" + encodeURIComponent(runId));
-    renderDetail(data);
-    if (data.live && data.live.active) {
-      pollTimer = setTimeout(() => selectRun(runId), 1000);
-    }
-  }
-
-  function renderDetail(data) {
-    const container = document.getElementById("run-detail");
-    container.innerHTML = "";
-
-    const metaRow = el("div", { class: "row" });
-    metaRow.appendChild(el("span", { class: "badge " + data.status }, data.status));
-    metaRow.appendChild(el("strong", null, data.run_id));
-    if (data.live) {
-      metaRow.appendChild(el("span", { class: "note" }, "Stage: " + data.live.stage + " (" + Math.round((data.live.elapsed_ms || 0) / 1000) + "s)"));
-    }
-    container.appendChild(metaRow);
-
-    if (data.live && data.live.error) {
-      const err = el("div", { class: "error-box" }, data.live.error);
-      err.style.display = "block";
-      container.appendChild(err);
-    }
-
-    const actions = el("div", { class: "row", style: "margin:10px 0;" });
-    if (data.report) {
-      const mdLink = el("a", { href: "/api/runs/" + encodeURIComponent(data.run_id) + "/report.md", target: "_blank" }, "Markdown");
-      const jsonLink = el("a", { href: "/api/runs/" + encodeURIComponent(data.run_id) + "/report.json", target: "_blank" }, "JSON");
-      const sarifLink = el("a", { href: "/api/runs/" + encodeURIComponent(data.run_id) + "/report.sarif", target: "_blank" }, "SARIF");
-      actions.appendChild(mdLink);
-      actions.appendChild(jsonLink);
-      actions.appendChild(sarifLink);
-    }
-    if (!(data.live && data.live.active) && ["running", "prepared", "blocked"].includes(data.status)) {
-      const resumeBtn = el("button", { type: "button", class: "secondary" }, "Resume");
-      resumeBtn.addEventListener("click", async () => {
-        try {
-          await api("/api/runs/" + encodeURIComponent(data.run_id) + "/resume", { method: "POST", body: "{}" });
-          selectRun(data.run_id);
-        } catch (err) {
-          alert(err.message);
-        }
-      });
-      actions.appendChild(resumeBtn);
-    }
-    container.appendChild(actions);
-
-    if (!data.report) return;
-    const r = data.report;
-
-    if (r.blocked_reason) {
-      const blk = el("div", { class: "error-box" }, r.blocked_reason);
-      blk.style.display = "block";
-      container.appendChild(blk);
-    }
-
-    container.appendChild(el("h3", null, "Task"));
-    container.appendChild(el("p", null, r.task));
-
-    container.appendChild(el("h3", null, "Consensus Summary"));
-    container.appendChild(el("p", null, r.consensus.summary || r.consensus.answer || "No completed synthesis yet."));
-
-    if (r.findings && r.findings.length) {
-      container.appendChild(el("h3", null, "Findings & Recommendations (" + r.findings.length + ")"));
-      r.findings.forEach((f) => {
-        const card = el("div", { class: "card" });
-        card.appendChild(el("strong", null, "[" + f.finding_id + "] " + (f.title || "") + " (" + f.status + " / " + f.evidence_status + ")"));
-        if (f.rationale) card.appendChild(el("p", null, f.rationale));
-        container.appendChild(card);
-      });
-    }
-
-    if (r.disagreements && r.disagreements.length) {
-      container.appendChild(el("h3", null, "Disagreements"));
-      r.disagreements.forEach((d) => {
-        container.appendChild(el("p", null, d.topic + " — Chosen: " + d.chosen));
-      });
-    }
-
-    if (r.advocate && r.advocate.objections && r.advocate.objections.length) {
-      container.appendChild(el("h3", null, "Devil's Advocate"));
-      r.advocate.objections.forEach((o) => {
-        container.appendChild(el("p", null, o.objection + " (" + (o.verdict || "unanswered") + ")"));
-      });
-    }
-
-    if (r.status === "complete" || r.status === "iteration_limit") {
-      container.appendChild(el("h3", null, "Follow-up Question"));
-      const fRow = el("div", { class: "row" });
-      const fInput = el("input", { type: "text", placeholder: "Ask the coordinator a follow-up question..." });
-      const fBtn = el("button", { type: "button" }, "Ask");
-      fBtn.addEventListener("click", async () => {
-        if (!fInput.value.trim()) return;
-        await api("/api/runs/" + encodeURIComponent(data.run_id) + "/follow-up", {
-          method: "POST",
-          body: JSON.stringify({ question: fInput.value.trim() }),
-        });
-        selectRun(data.run_id);
-      });
-      fRow.appendChild(fInput);
-      fRow.appendChild(fBtn);
-      container.appendChild(fRow);
-    }
-  }
-
-  document.getElementById("new-run-form").addEventListener("submit", async (evt) => {
-    evt.preventDefault();
-    const errBox = document.getElementById("form-error");
-    errBox.style.display = "none";
-    try {
-      const payload = {
-        prompt: document.getElementById("prompt").value,
-        preset: document.getElementById("preset").value || null,
-        reasoning: document.getElementById("reasoning").value,
-        transport: document.getElementById("transport").value,
-        models: { all: document.getElementById("model-all").value.trim() },
-        repo: document.getElementById("repo").value.trim() || null,
-        context_files: document.getElementById("context-files").value.split(/\\r?\\n/).map((s) => s.trim()).filter(Boolean),
-        skip_intake: document.getElementById("skip-intake").checked,
-        prepare_only: document.getElementById("prepare-only").checked,
-      };
-      const created = await api("/api/runs", { method: "POST", body: JSON.stringify(payload) });
-      await loadRuns();
-      await selectRun(created.run_id);
-    } catch (err) {
-      errBox.textContent = err.message;
-      errBox.style.display = "block";
-    }
-  });
-
-  document.getElementById("history-query").addEventListener("input", loadRuns);
-  document.getElementById("history-status").addEventListener("change", loadRuns);
-
-  loadMeta().then(loadRuns).catch(() => {});
-})();
-"""
-
-
 def _make_handler(app: CouncilWebApp) -> type[BaseHTTPRequestHandler]:
-    index_bytes = _INDEX_HTML_TEMPLATE.replace(
-        "__CSRF_TOKEN__", html.escape(app.csrf_token, quote=True)
-    ).encode("utf-8")
-    js_bytes = _APP_JS.encode("utf-8")
+    index_bytes = _web_asset("index.html").replace(
+        _CSRF_PLACEHOLDER.encode("ascii"), html.escape(app.csrf_token, quote=True).encode("ascii")
+    )
+    static = {path: (_web_asset(name), content_type) for path, (name, content_type) in _STATIC_FILES.items()}
 
     class CouncilRequestHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -947,6 +1024,8 @@ def _make_handler(app: CouncilWebApp) -> type[BaseHTTPRequestHandler]:
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy", _UI_CSP)
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Frame-Options", "DENY")
             if extra_headers:
                 for k, v in extra_headers.items():
                     self.send_header(k, v)
@@ -1007,8 +1086,9 @@ def _make_handler(app: CouncilWebApp) -> type[BaseHTTPRequestHandler]:
                 if path == "/":
                     self._send_bytes(HTTPStatus.OK, index_bytes, "text/html; charset=utf-8")
                     return
-                if path == "/app.js":
-                    self._send_bytes(HTTPStatus.OK, js_bytes, "application/javascript; charset=utf-8")
+                if path in static:
+                    body, content_type = static[path]
+                    self._send_bytes(HTTPStatus.OK, body, content_type)
                     return
                 if path == "/api/meta":
                     self._send_json(HTTPStatus.OK, app.metadata())
@@ -1030,6 +1110,12 @@ def _make_handler(app: CouncilWebApp) -> type[BaseHTTPRequestHandler]:
                     return
                 if path == "/api/usage":
                     self._send_json(HTTPStatus.OK, app.usage_summary())
+                    return
+                if path == "/api/providers":
+                    self._send_json(HTTPStatus.OK, app.providers_payload())
+                    return
+                if path == "/api/credentials":
+                    self._send_json(HTTPStatus.OK, app.credentials_payload())
                     return
 
                 if path.startswith("/api/runs/"):
@@ -1070,6 +1156,27 @@ def _make_handler(app: CouncilWebApp) -> type[BaseHTTPRequestHandler]:
 
                 if path == "/api/runs":
                     self._send_json(HTTPStatus.CREATED, app.create_run(body))
+                    return
+                if path == "/api/preview":
+                    self._send_json(HTTPStatus.OK, app.preview_configuration(body))
+                    return
+                if path == "/api/credentials":
+                    self._send_json(HTTPStatus.OK, app.save_credential(body))
+                    return
+                if path == "/api/credentials/remove":
+                    self._send_json(HTTPStatus.OK, app.remove_credential(body))
+                    return
+                if path == "/api/credentials/test":
+                    self._send_json(HTTPStatus.OK, app.check_credential(body))
+                    return
+                if path == "/api/providers/add":
+                    self._send_json(HTTPStatus.OK, app.add_provider(body))
+                    return
+                if path == "/api/providers/update":
+                    self._send_json(HTTPStatus.OK, app.update_provider(body))
+                    return
+                if path == "/api/providers/remove":
+                    self._send_json(HTTPStatus.OK, app.remove_provider(body))
                     return
 
                 if path.startswith("/api/runs/"):
@@ -1167,5 +1274,8 @@ def serve_web_ui(
 __all__ = [
     "CouncilWebApp",
     "CouncilWebServer",
+    "check_provider_key",
+    "credentials_payload",
+    "provider_key_status",
     "serve_web_ui",
 ]
