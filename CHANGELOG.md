@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The web UI refuses requests with a foreign `Host` header (DNS rebinding).
 
 ### Added
+- The local web UI has a redesigned layout: a run list beside the report, a council editor with a model per seat and a one-click six-vendor council, light and dark themes, density and report-layout settings (stored in the browser), and a provider key panel that shows only whether each key is set. New endpoints: `GET /api/providers` and `POST /api/preview` (resolves a new-run form without starting it; CSRF-protected).
+- The web UI report shows the plain-language answer, follow-up answers, evidence, objection verdicts, models per seat and usage.
 - `ai-council recover` shows what blocks a saved run, and on request allows another attempt (`--retry-unknown`) or clears a stale lock (`--clear-lock`).
 - `--model all=provider/model` sets every role and helper; the web UI has the same field.
 - `ai-council findings --fail-on <severity>` for CI: exit 3 when a finding is that severe, 2 when the run is unfinished.
