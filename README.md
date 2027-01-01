@@ -11,8 +11,14 @@
 Single LLMs often agree with whichever way you frame a question. AI Council sends any proposition, tradeoff, or code snapshot to three independent specialist models (**Analyst**, **Critic**, **Practical**) and a **Coordinator**, runs blind rotated peer critique where reviewers must name a weakness even when agreeing, stress-tests the draft with a **Devil's Advocate**, and outputs a zero-JS static HTML decision log plus Markdown report. Reviewers never edit files, run commands, or browse the web.
 
 <p align="center">
+  <img src="docs/assets/web-ui.gif" alt="AI Council local web UI walkthrough: the home page hemicycle, a new run with the six-vendor council and live seating preview, a report with the Devil's Advocate objection accepted and exact citations, and Settings API keys" width="840" />
+</p>
+<p align="center"><em>The local web UI: <code>ai-council ui --open</code></em></p>
+
+<p align="center">
   <img src="docs/assets/terminal-demo.gif" alt="AI Council CLI demo running uvx ai-council-cli with blind rotated peer critique, Devil's Advocate objection, and SHA-256 citation grounding" width="840" />
 </p>
+<p align="center"><em>The CLI: <code>uvx ai-council-cli</code></em></p>
 
 ---
 
