@@ -18,7 +18,14 @@ os.environ["LANGCHAIN_TRACING"] = "false"
 from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 
-from .config import DEFAULT_CONFIGURATION, ConfigurationError, validate_configuration
+from .config import (
+    DEFAULT_CONFIGURATION,
+    ConfigurationError,
+    backend_of,
+    configuration_models,
+    uses_amp,
+    validate_configuration,
+)
 from .ledger import RunLedger, _local_file
 from .prompts import (
     INTAKE_QUESTION_LIMITS,
@@ -83,7 +90,7 @@ def _now() -> str:
 
 
 def _resolve_origin(configuration: dict, manifest: dict) -> str:
-    if configuration.get("transport") == "amp":
+    if uses_amp(configuration):
         origin = current_origin()
         if not origin or (manifest.get("amp_url") and manifest["amp_url"] != origin):
             raise ConfigurationError(
@@ -182,8 +189,12 @@ async def run_council(
 
     with ledger:
         state = ledger.state
+        # Per-seat amp/ runs mix Amp and API threads, so they get no Amp thread links.
         amp_url_for_report = (
-            "" if configuration.get("transport") == "api" else state.get("amp_url", "")
+            ""
+            if configuration.get("transport") == "api"
+            or any(backend_of(model) != "api" for model in configuration_models(configuration))
+            else state.get("amp_url", "")
         )
 
         def write_reports(*, ignore_json_error: bool = False) -> None:
