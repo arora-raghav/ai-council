@@ -703,6 +703,12 @@ main { min-width: 0; outline: none; }
 .key-form .row .input { flex: 1 1 260px; width: auto; }
 .key-result { grid-column: 1 / -1; }
 .precedence { display: grid; gap: 10px; }
+.signin-steps { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px var(--s-5); font-size: var(--fs-sm); color: var(--ink-2); }
+.signin-steps li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.signin-steps li.ok .ico { color: var(--ok); }
+.signin-steps li.todo .ico { color: var(--bad); }
+.signin-steps code { overflow-wrap: anywhere; }
+.not-offered { list-style: none; padding: 0; display: grid; gap: 6px; font-size: var(--fs-sm); color: var(--ink-2); }
 .precedence ol { padding-left: 1.2em; display: grid; gap: 4px; color: var(--ink-2); font-size: var(--fs-sm); }
 .path-box { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r); background: var(--code-bg); border: 1px solid var(--line); font-family: var(--mono); font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
 

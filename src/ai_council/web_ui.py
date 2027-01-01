@@ -36,12 +36,15 @@ from urllib.parse import parse_qs, unquote, urlparse
 import httpx
 
 from . import providers as providers_mod
+from .backends import backends_payload
 from .config import (
     _HELPERS,
     DEFAULT_GENERAL_MODELS,
     ConfigurationError,
     apply_model_overrides,
+    backend_of,
     resolve_configuration,
+    uses_amp,
     validate_configuration,
 )
 from .credentials import (
@@ -529,6 +532,10 @@ class CouncilWebApp:
     def credentials_payload(self) -> dict[str, Any]:
         return credentials_payload()
 
+    def backends_payload(self, *, refresh: bool = False) -> dict[str, Any]:
+        """Sign-in backends: installed, signed in and the commands to fix each. Never tokens."""
+        return backends_payload(refresh=refresh)
+
     def save_credential(self, body: dict[str, Any]) -> dict[str, Any]:
         """Save a key sent from Settings. The response describes the stored state, never the key."""
         env_var = _savable_env_var(body.get("provider"))
@@ -615,8 +622,22 @@ class CouncilWebApp:
         for helper in ("advocate", "explainer", "intake"):
             if helper in config:
                 seats.append({"id": helper, "label": _SEAT_LABELS[helper], "model": config[helper]["model"]})
+        backends: dict[str, dict[str, Any]] = {}
+        if transport != "amp" and any(backend_of(seat["model"]) != "api" for seat in seats):
+            backends = {item["id"]: item for item in self.backends_payload()["backends"]}
         for seat in seats:
-            seat["key"] = _key_status(seat["model"], base_url=base_url, transport=transport)
+            backend = backend_of(seat["model"]) if transport != "amp" else "api"
+            if backend == "api":
+                seat["key"] = _key_status(seat["model"], base_url=base_url, transport=transport)
+                continue
+            info = backends[backend]
+            seat["key"] = {
+                "status": "backend_ready" if info["ready"] else "backend_missing",
+                "backend": backend,
+                "label": info["label"],
+                "problem": info["problem"],
+                "env_vars": [],
+            }
         return {
             "seats": seats,
             "reasoning": config.get("reasoning"),
@@ -785,7 +806,7 @@ class CouncilWebApp:
             raise ConfigurationError("repo is required when context_files are selected.")
 
         origin = ""
-        if config.get("transport") == "amp":
+        if uses_amp(config):
             origin = current_origin()
             if not origin:
                 raise ConfigurationError(
@@ -1116,6 +1137,14 @@ def _make_handler(app: CouncilWebApp) -> type[BaseHTTPRequestHandler]:
                     return
                 if path == "/api/credentials":
                     self._send_json(HTTPStatus.OK, app.credentials_payload())
+                    return
+                if path == "/api/backends":
+                    # Checking a sign-in runs the provider's CLI, so a cross-site GET must not start it.
+                    if not secrets.compare_digest(self.headers.get("X-CSRF-Token", ""), app.csrf_token):
+                        self._send_error_json(HTTPStatus.FORBIDDEN, "Missing or invalid CSRF token.")
+                        return
+                    refresh = qs.get("refresh", [""])[0] == "1"
+                    self._send_json(HTTPStatus.OK, app.backends_payload(refresh=refresh))
                     return
 
                 if path.startswith("/api/runs/"):

@@ -229,7 +229,7 @@
     nvidia: ["NVIDIA", 5], "meta-llama": ["Meta", 6], meta: ["Meta", 6], google: ["Google", 7],
     "google-vertex": ["Google", 7], mistral: ["Mistral", 8], mistralai: ["Mistral", 8],
   };
-  const HOSTS = { openrouter: "OpenRouter", groq: "Groq", together: "Together AI", ollama: "Ollama" };
+  const HOSTS = { openrouter: "OpenRouter", groq: "Groq", together: "Together AI", ollama: "Ollama", amp: "Amp" };
   function vendorOf(model) {
     const parts = String(model || "").split("/");
     const provider = (parts[0] || "").toLowerCase();
@@ -862,7 +862,8 @@
     if (usage.input_tokens) stats.push(["Input tokens", numberFmt(usage.input_tokens)]);
     if (usage.output_tokens) stats.push(["Output tokens", numberFmt(usage.output_tokens)]);
     if (usage.total_duration_ms || listed.duration_ms) stats.push(["Time", duration(usage.total_duration_ms || listed.duration_ms)]);
-    stats.push(["Estimated cost", usage.estimated_cost_usd ? money(usage.estimated_cost_usd) : "Not priced"]);
+    stats.push(["Estimated cost", usage.cost_availability === "subscription" ? "Billed to your sign-in" : usage.estimated_cost_usd ? money(usage.estimated_cost_usd) : "Not priced"]);
+    if (usage.subscription_calls && usage.cost_availability !== "subscription") stats.push(["Sign-in calls", usage.subscription_calls + " not priced"]);
     cards.push(h("section", { class: "aside-card", "aria-labelledby": "aside-usage" },
       h("h2", { id: "aside-usage", text: "Usage" }),
       h("dl", { class: "stat-list" }, stats.map(([k, v]) => [h("dt", { text: k }), h("dd", { text: v })]))));
@@ -1031,9 +1032,12 @@
           h("td", null, h("span", { class: "badge " + (op.status === "done" ? "ok" : op.status === "rejected" || op.status === "unknown" ? "bad" : ""), text: capitalize(humanize(op.status)) })),
           h("td", { class: "num", text: numberFmt(op.total_tokens) }), h("td", { class: "num", text: duration(op.duration_ms) })))))));
     }
-    content.push(h("p", { class: "hint", text: u.estimated_cost_usd !== undefined && u.estimated_cost_usd !== null
+    const signInCalls = ops.filter((op) => op.cost_status === "subscription").length;
+    content.push(h("p", { class: "hint", text: (u.estimated_cost_usd !== undefined && u.estimated_cost_usd !== null
       ? "Estimated cost " + money(u.estimated_cost_usd) + (u.pricing_source ? " (" + u.pricing_source + ")." : ".")
-      : "No price is known for these models, so no cost estimate is shown." }));
+      : signInCalls && signInCalls === ops.length ? "Every call ran on a sign-in and is billed to that account, so no cost estimate is shown."
+      : "No price is known for these models, so no cost estimate is shown.")
+      + (signInCalls && signInCalls < ops.length ? " " + plural(signInCalls, "call") + " ran on a sign-in and " + (signInCalls === 1 ? "is" : "are") + " billed to that account, not included here." : "") }));
     return { content: content };
   }
 
@@ -1109,7 +1113,7 @@
       h("section", { class: "panel", "aria-labelledby": "council-h" },
         h("div", { class: "panel-head" },
           h("div", null, h("h2", { id: "council-h", text: "Council" }),
-            h("p", { class: "hint", text: "Pick a model for each seat, or leave a seat blank for its default. Any provider/model ID works." })),
+            h("p", { class: "hint" }, "Pick a model for each seat, or leave a seat blank for its default. Any provider/model ID works. To run a seat in your Amp workspace, prefix it with ", h("code", { text: "amp/" }), ", for example ", h("code", { text: "amp/anthropic/claude-sonnet-4-6" }), ".")),
           h("div", { class: "btn-row" },
             h("button", { type: "button", class: "btn btn-sm", id: "use-demo" }, icon("users"), "Use the six-vendor demo"),
             h("button", { type: "button", class: "btn btn-sm btn-ghost", id: "clear-models" }, "Clear"))),
@@ -1196,6 +1200,11 @@
     if (key.status === "set") return h("span", { class: "badge ok" }, icon("check"), "Key set");
     if (key.status === "not_needed") return h("span", { class: "badge" }, "No key needed");
     if (key.status === "amp") return h("span", { class: "badge" }, "Through Amp");
+    if (key.status === "backend_ready") return h("span", { class: "badge ok", title: "Runs on your " + key.label + " sign-in" }, icon("check"), key.label + " sign-in");
+    if (key.status === "backend_missing") {
+      return [h("span", { class: "badge bad", title: key.problem || "" }, icon("alert"), key.label + " not ready"),
+        h("a", { href: "#/settings/sign-ins", title: key.problem || "", text: "Fix in Settings" })];
+    }
     if (key.status === "unsupported") return h("span", { class: "badge caution" }, icon("alert"), "Unknown provider");
     const vars = key.env_vars || [];
     return [h("span", { class: "badge bad" }, icon("key"), "Key missing"),
@@ -1233,20 +1242,28 @@
       cell.replaceChildren(...[].concat(keyStatus(resolved.key)));
       sw.setAttribute("class", "sw " + vendorOf(resolved.model).cls);
     });
-    const seats = data.seats.map((x) => ({ id: x.id, label: x.label, model: x.model, cls: vendorOf(x.model).cls, state: x.key.status === "missing" ? "missing" : "ok" }));
+    const blocked = (x) => x.key.status === "missing" || x.key.status === "backend_missing";
+    const seats = data.seats.map((x) => ({ id: x.id, label: x.label, model: x.model, cls: vendorOf(x.model).cls, state: blocked(x) ? "missing" : "ok" }));
     byId("preview-chart").replaceChildren(hemicycle(seats, { labels: "none", title: "Preview of this council: " + seats.map((x) => x.label + " " + x.model).join(", ") }));
     const missing = data.seats.filter((x) => x.key.status === "missing");
+    const notReady = data.seats.filter((x) => x.key.status === "backend_missing");
+    const signIns = new Set(data.seats.filter((x) => x.key.backend).map((x) => x.key.label));
     const vendors = new Set(data.seats.map((x) => vendorOf(x.model).label));
     const facts = h("dl", { class: "stat-list" },
       h("dt", { text: "Seats" }), h("dd", { text: String(data.seats.length) }),
       h("dt", { text: "Vendors" }), h("dd", { text: String(vendors.size) }),
       h("dt", { text: "Depth" }), h("dd", { text: capitalize(data.reasoning || "default") }),
-      h("dt", { text: "Through" }), h("dd", { text: data.transport === "amp" ? "Amp workspace" : "Provider APIs" }));
-    if (!missing.length) {
+      h("dt", { text: "Through" }), h("dd", { text: data.transport === "amp" ? "Amp workspace" : signIns.size ? ["Provider APIs"].concat(Array.from(signIns)).join(" + ") : "Provider APIs" }));
+    const backendWarning = notReady.length ? h("div", { class: "stack-sm" },
+      h("p", { class: "status-line bad" }, icon("alert"), notReady.length === 1 ? "1 seat's sign-in is not ready" : notReady.length + " seats' sign-ins are not ready"),
+      h("p", { class: "hint", text: notReady.map((x) => x.label).join(", ") + " would fail. " + (notReady[0].key.problem || "") }),
+      h("a", { class: "btn btn-sm", href: "#/settings/sign-ins" }, icon("plug"), "Check sign-ins")) : null;
+    if (!missing.length && !notReady.length) {
       noticeBox.replaceChildren(h("div", { class: "stack-sm" }, h("p", { class: "status-line ok" }, icon("checkCircle"), "Every seat has what it needs"), facts));
       return;
     }
-    noticeBox.replaceChildren(h("div", { class: "stack-sm" },
+    if (!missing.length) { noticeBox.replaceChildren(h("div", { class: "stack-sm" }, backendWarning, facts)); return; }
+    noticeBox.replaceChildren(h("div", { class: "stack-sm" }, backendWarning,
       h("p", { class: "status-line bad" }, icon("key"), missing.length === 1 ? "1 seat has no API key" : missing.length + " seats have no API key"),
       h("p", { class: "hint" }, missing.map((x) => x.label).join(", ") + " would fail. Add ",
         data.missing_keys.map((k, i) => [i ? ", " : "", h("code", { text: k })]),
@@ -1286,6 +1303,7 @@
   // ================================================================ SETTINGS
   const SETTINGS_SECTIONS = [
     { id: "keys", label: "API keys", icon: "key" },
+    { id: "sign-ins", label: "Sign-ins", icon: "plug" },
     { id: "appearance", label: "Appearance", icon: "sun" },
     { id: "defaults", label: "Run defaults", icon: "sliders" },
     { id: "storage", label: "Storage", icon: "folder" },
@@ -1312,6 +1330,16 @@
           h("li", null, "A key saved here.")),
         h("p", { class: "hint", text: "Saved keys are written to this file, readable only by your user account. They are never shown again, sent to the browser, or written to logs and reports. Added providers are listed in providers.json in the same folder, which holds no keys." }),
         pathBox));
+
+    const signInBox = h("ul", { class: "key-rows", "aria-busy": "true" }, h("li", { class: "key-row" }, h("span", { class: "stack-sm" }, h("span", { class: "sk h-md w-40" }), h("span", { class: "sk w-60" }))));
+    const notOfferedBox = h("div", { class: "panel-body precedence" });
+    const signIns = h("section", { id: "sign-ins", class: "panel", "aria-labelledby": "signin-h" },
+      h("div", { class: "panel-head" },
+        h("div", null, h("h2", { id: "signin-h", text: "Sign-ins" }),
+          h("p", { class: "hint" }, "Run a seat on an account you are already signed in to instead of an API key. Set that seat's model with the backend's prefix, such as ", h("code", { text: "amp/anthropic/claude-sonnet-4-6" }), ". AI Council never reads or stores the sign-in: it asks the provider's own command-line tool whether you are signed in.")),
+        h("div", { class: "head-actions" },
+          h("button", { type: "button", class: "btn btn-sm btn-ghost", onclick: () => loadSignIns(signInBox, notOfferedBox, true) }, icon("refresh"), "Check again"))),
+      signInBox, notOfferedBox);
 
     const themeSeg = segmented("theme", [["system", "System", "monitor"], ["light", "Light", "sun"], ["dark", "Dark", "moon"]], prefs.theme, (v) => { prefs.theme = v; savePrefs(); applyAppearance(); });
     const densitySeg = segmented("density", [["comfortable", "Comfortable"], ["compact", "Compact"]], prefs.density, (v) => { prefs.density = v; savePrefs(); applyAppearance(); });
@@ -1373,10 +1401,11 @@
         h("p", { class: "hint" }, "Change it with ", h("code", { text: "ai-council ui --runs-root <folder>" }), ".")));
 
     const page = h("div", { class: "page" },
-      h("div", { class: "page-head" }, h("div", null, h("h1", { text: "Settings" }), h("p", { class: "lede", text: "Provider keys, appearance and defaults for new runs." }))),
-      h("div", { class: "settings-layout" }, subnav, h("div", { class: "settings-sections" }, keys, appearance, defaults, storage)));
+      h("div", { class: "page-head" }, h("div", null, h("h1", { text: "Settings" }), h("p", { class: "lede", text: "Provider keys, sign-ins, appearance and defaults for new runs." }))),
+      h("div", { class: "settings-layout" }, subnav, h("div", { class: "settings-sections" }, keys, signIns, appearance, defaults, storage)));
     setView("settings", page, "Settings");
     loadKeys(keysBox, pathBox);
+    loadSignIns(signInBox, notOfferedBox, false);
     const target = section && byId(section);
     if (target && section !== "keys") { target.scrollIntoView({ block: "start" }); main.focus({ preventScroll: true }); } else focusTop();
   }
@@ -1407,6 +1436,45 @@
       const row = byId("key-" + focusId);
       if (row) { row.classList.add("flash"); row.scrollIntoView({ block: "nearest" }); const b = row.querySelector(".key-actions button"); if (b) b.focus(); }
     }
+  }
+  async function loadSignIns(box, notOfferedBox, refresh) {
+    let data;
+    try {
+      data = await api("/api/backends" + (refresh ? "?refresh=1" : ""), { headers: { "X-CSRF-Token": csrf } });
+    } catch (err) {
+      box.setAttribute("aria-busy", "false");
+      box.replaceChildren(h("li", { class: "key-row" }, notice("bad", "Could not check sign-ins.", err.message)));
+      return;
+    }
+    box.setAttribute("aria-busy", "false");
+    box.replaceChildren(...data.backends.map(signInRow));
+    notOfferedBox.replaceChildren(
+      h("h3", { class: "label", text: "Not offered" }),
+      h("ul", { class: "not-offered" }, data.not_offered.map((x) => h("li", null,
+        h("strong", { text: x.label }), " ", h("span", { text: x.reason }), " ",
+        h("a", { href: x.doc_url, target: "_blank", rel: "noopener noreferrer", text: "Source" })))),
+      h("p", { class: "hint", text: "Each sign-in is your own account. Follow that provider's terms, and expect its usage to count against your plan or credits." }));
+    if (refresh) toast("Sign-ins checked", "refresh");
+  }
+  function signInRow(b) {
+    let badge;
+    if (b.ready) badge = h("span", { class: "badge ok" }, icon("check"), "Ready");
+    else if (!b.installed) badge = h("span", { class: "badge caution" }, icon("alert"), "Not installed");
+    else if (b.signed_in === false) badge = h("span", { class: "badge bad" }, icon("key"), "Not signed in");
+    else badge = h("span", { class: "badge bad" }, icon("alert"), "Not ready");
+    const step = (ok, label, fix) => h("li", { class: ok ? "ok" : "todo" }, icon(ok ? "check" : "x", "ico-sm"), h("span", { text: label }),
+      !ok && fix ? h("code", { text: fix }) : null);
+    const checks = h("ul", { class: "signin-steps" },
+      step(b.installed, "Python SDK installed", b.install_command),
+      step(b.cli_found, "Command-line tool on PATH", b.sign_in_command),
+      step(Boolean(b.workspace), b.workspace ? "Workspace " + b.workspace : "Workspace selected", b.workspace_command),
+      step(b.signed_in === true, b.signed_in === null ? "Sign-in could not be confirmed" : "Signed in", b.sign_in_command));
+    return h("li", { class: "key-row", id: "signin-" + b.id },
+      h("div", { class: "key-id" },
+        h("span", { class: "logo", "aria-hidden": "true" }, b.label.slice(0, 2)),
+        h("span", { class: "name" }, h("span", { text: b.label }), badge),
+        h("span", { class: "meta" }, h("span", null, "Seats use ", h("span", { class: "mono", text: b.example_model })), h("span", { text: b.billing }))),
+      h("div", { class: "key-result" }, checks));
   }
   function keyRow(p, st, reload) {
     const row = h("li", { class: "key-row", id: "key-" + p.id });
