@@ -16,7 +16,7 @@ import stat
 from collections.abc import Sequence
 from pathlib import Path
 
-from .config import ConfigurationError, _read_text_file
+from .config import ConfigurationError, _read_text_file, backend_of
 from .ledger import _local_file
 from .source_pack import _absolute_path
 
@@ -397,13 +397,19 @@ def _summarize_group(
     else:
         latency_availability = "partial"
 
+    # Calls made through a sign-in backend are billed by that account, not per token here:
+    # they are counted apart and never priced as $0.
+    subscription_calls = sum(1 for r in records if r["cost_status"] == "subscription")
     costs = [r["estimated_cost_usd"] for r in records if r["estimated_cost_usd"] is not None]
-    if calls_total == 0 or not costs:
+    if calls_total and subscription_calls == calls_total:
+        estimated_cost_usd = None
+        cost_availability = "subscription"
+    elif calls_total == 0 or not costs:
         estimated_cost_usd = None
         cost_availability = "unavailable"
     else:
         estimated_cost_usd = round(sum(costs), 8)
-        if len(costs) == calls_total and calls_incomplete == 0 and not extra_incomplete:
+        if len(costs) == calls_total - subscription_calls and calls_incomplete == 0 and not extra_incomplete:
             cost_availability = "estimated"
         else:
             cost_availability = "partial"
@@ -422,6 +428,7 @@ def _summarize_group(
         "latency_availability": latency_availability,
         "estimated_cost_usd": estimated_cost_usd,
         "cost_availability": cost_availability,
+        "subscription_calls": subscription_calls,
         "is_estimate": True,
     }
     if include_models:
@@ -477,7 +484,9 @@ def summarize_run_usage(
         if duration_ms is None:
             duration_ms = _read_operation_duration_ms(run_path, name)
 
-        estimated_cost = _estimate_operation_cost(model, tokens, pricing_table)
+        subscription = model is not None and backend_of(model) != "api"
+        estimated_cost = None if subscription else _estimate_operation_cost(model, tokens, pricing_table)
+        cost_status = "subscription" if subscription else "estimated" if estimated_cost is not None else "unavailable"
 
         records.append(
             {
@@ -495,7 +504,7 @@ def summarize_run_usage(
                 "duration_ms": duration_ms,
                 "latency_status": "available" if duration_ms is not None else "unavailable",
                 "estimated_cost_usd": estimated_cost,
-                "cost_status": "estimated" if estimated_cost is not None else "unavailable",
+                "cost_status": cost_status,
                 "is_estimate": True,
             }
         )
@@ -598,10 +607,15 @@ def aggregate_usage(
             complete_value="complete",
         ),
         "estimated_cost_usd": round(sum(costs), 8) if costs else None,
-        "cost_availability": _combine_availability(
-            [t["cost_availability"] for t in run_totals],
-            complete_value="estimated",
+        "cost_availability": (
+            "subscription"
+            if run_totals and all(t["cost_availability"] == "subscription" for t in run_totals)
+            else _combine_availability(
+                [t["cost_availability"] for t in run_totals if t["cost_availability"] != "subscription"],
+                complete_value="estimated",
+            )
         ),
+        "subscription_calls": sum(t.get("subscription_calls", 0) for t in run_totals),
         "is_estimate": True,
     }
 

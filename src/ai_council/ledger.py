@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Self
 
-from .config import DEFAULT_CONFIGURATION, ConfigurationError
+from .config import DEFAULT_CONFIGURATION, ConfigurationError, uses_amp
 from .source_pack import _absolute_path
 from .transports.base import (
     PromptBudgetError,
@@ -132,8 +132,7 @@ def recover_run(run_dir: Path, *, retry_unknown: bool = False, clear_lock: bool 
 
 
 def _check_origin(configuration: dict, current_origin: str, saved_origin: str | None = None) -> None:
-    transport = configuration.get("transport")
-    if transport == "amp":
+    if uses_amp(configuration):
         if not current_origin or (saved_origin is not None and saved_origin != current_origin):
             raise ConfigurationError(
                 "Run Amp origin is missing or different; select the original workspace or start a new run"
