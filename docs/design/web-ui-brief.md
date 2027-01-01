@@ -100,8 +100,24 @@ Keys can now be entered in Settings. The rules:
 - "Test" calls the provider's model-list (or key-info) endpoint, which costs no tokens, and reports only
   accepted, rejected or unreachable.
 
+### Adding providers
+
+Settings → API keys has an **Add provider** dialog (native `<dialog>`: focus moves in, Escape or Cancel closes
+and returns focus to the button). Two modes:
+
+- **Known provider:** OpenAI-compatible APIs the transport routes by prefix (xAI, Fireworks, Cerebras, Perplexity),
+  with an optional key. Adding one only shows it in the list; routing does not depend on it.
+- **Custom endpoint:** name, ID (the model prefix, auto-derived from the name, lowercase `[a-z0-9-]`, no clash with
+  built-in prefixes or their key variables), base URL (`https://`, or `http://` for loopback only; no credentials,
+  query or fragment), API style (OpenAI or Anthropic), optional example model and key. A live line shows the model
+  prefix and key variable (`<ID>_API_KEY`).
+
+Definitions live in `providers.json` beside `credentials.json`, written the same way (atomic, 0600, 0700 folder),
+and hold no secrets. Custom rows can be edited (not the ID) and removed; removing a provider also removes its saved
+key, after an inline confirmation. Custom endpoints never receive `AI_COUNCIL_API_KEY`.
+
 ## Screenshots
 
 `docs/design/web-ui/`: `before.jpg` (the original UI), `home.jpg`, `home-dark.jpg`, `run-detail.jpg`,
-`running.jpg`, `new-run.jpg`, `settings-keys.jpg`, `narrow-home.jpg` and `narrow-settings-dark.jpg` (390 px).
+`running.jpg`, `new-run.jpg`, `settings-keys.jpg`, `narrow-home.jpg` and `narrow-settings-dark.jpg` (390 px), `add-provider.jpg` and `custom-provider.jpg`.
 All taken against a local test server with copies of the demo runs and a fake transport (no model calls).

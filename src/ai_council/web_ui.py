@@ -35,6 +35,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import httpx
 
+from . import providers as providers_mod
 from .config import (
     _HELPERS,
     DEFAULT_GENERAL_MODELS,
@@ -52,6 +53,7 @@ from .credentials import (
     remove_key,
     save_key,
     saved_key_metadata,
+    validate_key,
 )
 from .history import compare_runs, list_runs
 from .ledger import _local_file, save_json, uncertain_operations
@@ -143,6 +145,41 @@ _PROVIDERS = (
 )
 
 
+def _provider_rows() -> list[dict[str, Any]]:
+    """Providers shown in Settings: the built-in list, known providers the user added (or has a key for),
+    then custom endpoints. Each row has ``id``, ``label``, ``example_model`` and ``kind``."""
+    rows: list[dict[str, Any]] = [
+        {"id": pid, "label": label, "example_model": example, "kind": "builtin"} for pid, label, example in _PROVIDERS
+    ]
+    enabled = set(providers_mod.enabled_known())
+    saved = saved_key_metadata()
+    for known in providers_mod.KNOWN_PROVIDERS.values():
+        if known.id in enabled or _env_is_set(known.env_var) or known.env_var in saved:
+            rows.append({"id": known.id, "label": known.label, "example_model": known.example_model, "kind": "known"})
+    for custom in providers_mod.custom_providers().values():
+        rows.append(
+            {
+                "id": custom.slug,
+                "label": custom.label,
+                "example_model": custom.example_model or f"{custom.slug}/<model>",
+                "kind": "custom",
+                "custom": custom.public(),
+            }
+        )
+    return rows
+
+
+def _provider_row(provider_id: Any) -> dict[str, Any]:
+    if isinstance(provider_id, str):
+        for row in _provider_rows():
+            if row["id"] == provider_id:
+                return row
+        if provider_id in providers_mod.KNOWN_PROVIDERS:
+            known = providers_mod.KNOWN_PROVIDERS[provider_id]
+            return {"id": known.id, "label": known.label, "example_model": known.example_model, "kind": "known"}
+    raise CredentialError("Unknown provider.")
+
+
 def _model_suggestions() -> list[str]:
     models = [
         *DEFAULT_GENERAL_MODELS.values(),
@@ -150,7 +187,7 @@ def _model_suggestions() -> list[str]:
         *_DEMO_COUNCIL.values(),
         "anthropic/claude-opus-4-6",
         "deepseek/deepseek-reasoner",
-        *(example for _, _, example in _PROVIDERS),
+        *(row["example_model"] for row in _provider_rows() if "<" not in row["example_model"]),
     ]
     return sorted(dict.fromkeys(models))
 
@@ -178,19 +215,28 @@ def _key_status(model: str, *, base_url: str | None = None, transport: str | Non
     return {"status": status, "env_vars": list(env_vars), "set_by": set_by}
 
 
+def _route_model(row: dict[str, Any]) -> str:
+    return row["example_model"] if "<" not in row["example_model"] else f"{row['id']}/model"
+
+
 def provider_key_status() -> list[dict[str, Any]]:
     """Each API provider and whether its key is set; reports variable names only."""
     result = []
-    for provider_id, label, example in _PROVIDERS:
-        result.append({"id": provider_id, "label": label, "example_model": example, **_key_status(example)})
+    for row in _provider_rows():
+        result.append(
+            {
+                "id": row["id"],
+                "label": row["label"],
+                "example_model": row["example_model"],
+                "kind": row["kind"],
+                **_key_status(_route_model(row)),
+            }
+        )
     return result
 
 
 def _provider_env_vars(provider_id: str) -> tuple[str, ...]:
-    example = next((example for pid, _, example in _PROVIDERS if pid == provider_id), None)
-    if example is None:
-        raise CredentialError("Unknown provider.")
-    return _resolve_route(example, None)[3]
+    return _resolve_route(_route_model(_provider_row(provider_id)), None)[3]
 
 
 def _savable_env_var(provider_id: Any) -> str:
@@ -198,7 +244,7 @@ def _savable_env_var(provider_id: Any) -> str:
     if not isinstance(provider_id, str):
         raise CredentialError("provider must be a provider ID.")
     env_var = _provider_env_vars(provider_id)[0]
-    if env_var not in SAVABLE_ENV_VARS:
+    if env_var not in SAVABLE_ENV_VARS and env_var not in providers_mod.custom_env_vars():
         raise CredentialError("This provider does not need a key.")
     return env_var
 
@@ -206,26 +252,43 @@ def _savable_env_var(provider_id: Any) -> str:
 def credentials_payload() -> dict[str, Any]:
     """Per provider: where its key comes from and whether one is saved. Never key values."""
     saved = saved_key_metadata()
+    custom_vars = providers_mod.custom_env_vars()
     providers = []
-    for provider_id, label, _example in _PROVIDERS:
+    shown: set[str] = set()
+    for row in _provider_rows():
+        provider_id = row["id"]
+        shown.add(provider_id)
         env_vars = _provider_env_vars(provider_id)
-        own = env_vars[0] if env_vars and env_vars[0] in SAVABLE_ENV_VARS else None
+        own = env_vars[0] if env_vars and (env_vars[0] in SAVABLE_ENV_VARS or env_vars[0] in custom_vars) else None
         in_env = next((name for name in env_vars if _env_is_set(name)), None)
         entry = saved.get(own) if own else None
-        providers.append(
-            {
-                "id": provider_id,
-                "label": label,
-                "env_var": own,
-                "env_vars": list(env_vars),
-                "savable": own is not None,
-                "in_environment": in_env,
-                "saved": entry is not None,
-                "saved_at": entry.get("saved_at") if entry else None,
-                "testable": provider_id in _KEY_CHECKS,
-            }
-        )
-    return {"path": str(credentials_path()), "providers": providers}
+        item = {
+            "id": provider_id,
+            "label": row["label"],
+            "kind": row["kind"],
+            "example_model": row["example_model"],
+            "env_var": own,
+            "env_vars": list(env_vars),
+            "savable": own is not None,
+            "in_environment": in_env,
+            "saved": entry is not None,
+            "saved_at": entry.get("saved_at") if entry else None,
+            "testable": _key_check(provider_id) is not None,
+        }
+        if row["kind"] == "custom":
+            item["custom"] = row["custom"]
+        providers.append(item)
+    available = [
+        {"id": k.id, "label": k.label, "env_var": k.env_var, "example_model": k.example_model}
+        for k in providers_mod.KNOWN_PROVIDERS.values()
+        if k.id not in shown
+    ]
+    return {
+        "path": str(credentials_path()),
+        "providers_path": str(providers_mod.providers_path()),
+        "providers": providers,
+        "available": available,
+    }
 
 
 # Free, read-only endpoints that confirm a key is accepted without running a model (no tokens are used).
@@ -238,7 +301,17 @@ _KEY_CHECKS: dict[str, tuple[str, str]] = {
     "deepseek": ("https://api.deepseek.com/models", "bearer"),
     "mistral": ("https://api.mistral.ai/v1/models", "bearer"),
     "together": ("https://api.together.ai/v1/models", "bearer"),
+    **{k.id: (k.models_url, "bearer") for k in providers_mod.KNOWN_PROVIDERS.values() if k.models_url},
 }
+
+
+def _key_check(provider_id: str) -> tuple[str, str] | None:
+    if provider_id in _KEY_CHECKS:
+        return _KEY_CHECKS[provider_id]
+    custom = providers_mod.custom_provider(provider_id)
+    if custom is not None:
+        return custom.models_url(), ("anthropic" if custom.api_style == "anthropic" else "bearer")
+    return None
 
 
 def check_provider_key(
@@ -250,15 +323,18 @@ def check_provider_key(
 
     Returns ``{"provider", "ok", "message"}``. Neither the key nor the provider's response body is returned.
     """
-    if not isinstance(provider_id, str) or provider_id not in _KEY_CHECKS:
+    check = _key_check(provider_id) if isinstance(provider_id, str) else None
+    if check is None:
         raise CredentialError("This provider has no free key check.")
-    url, scheme = _KEY_CHECKS[provider_id]
+    url, scheme = check
     key = lookup_key(_provider_env_vars(provider_id))
-    if not key:
+    if not key and not _is_local_url(url):
         return {"provider": provider_id, "ok": False, "message": "No key is set for this provider."}
-    headers = {"anthropic-version": "2023-06-01", "x-api-key": key} if scheme == "anthropic" else {
-        "authorization": f"Bearer {key}"
-    }
+    headers: dict[str, str] = {}
+    if key:
+        headers = {"anthropic-version": "2023-06-01", "x-api-key": key} if scheme == "anthropic" else {
+            "authorization": f"Bearer {key}"
+        }
     factory = client_factory or (lambda: httpx.Client(timeout=10.0, follow_redirects=False))
     try:
         with factory() as client:
@@ -465,6 +541,60 @@ class CouncilWebApp:
 
     def check_credential(self, body: dict[str, Any]) -> dict[str, Any]:
         return check_provider_key(body.get("provider"), client_factory=self.http_client_factory)
+
+    def add_provider(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Add a known provider or a custom endpoint, optionally with its key. Never echoes the key."""
+        raw_key = body.get("key")
+        key = validate_key(raw_key) if isinstance(raw_key, str) and raw_key.strip() else None
+        if raw_key is not None and not isinstance(raw_key, str):
+            raise CredentialError("The key must be text.")
+        kind = body.get("kind")
+        if kind == "known":
+            known = providers_mod.enable_known(body.get("id"))
+            env_var, provider_id = known.env_var, known.id
+        elif kind == "custom":
+            custom = providers_mod.add_custom(
+                slug=body.get("slug"),
+                label=body.get("label"),
+                base_url=body.get("base_url"),
+                api_style=body.get("api_style"),
+                example_model=body.get("example_model"),
+            )
+            env_var, provider_id = custom.env_var, custom.slug
+        else:
+            raise CredentialError("kind must be known or custom.")
+        if key is not None:
+            save_key(env_var, key)
+        return {"added": provider_id, **credentials_payload()}
+
+    def update_provider(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Edit a custom provider's name, base URL, API style or example model."""
+        slug = body.get("slug")
+        current = providers_mod.custom_provider(slug) if isinstance(slug, str) else None
+        if current is None:
+            raise CredentialError("Unknown provider.")
+        providers_mod.add_custom(
+            slug=slug,
+            label=body.get("label", current.label),
+            base_url=body.get("base_url", current.base_url),
+            api_style=body.get("api_style", current.api_style),
+            example_model=body.get("example_model", current.example_model),
+            replace=True,
+        )
+        return credentials_payload()
+
+    def remove_provider(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Remove a custom provider or hide a known one, deleting its saved key too."""
+        provider_id = body.get("provider")
+        if isinstance(provider_id, str) and providers_mod.custom_provider(provider_id) is not None:
+            remove_key(providers_mod.custom_env_var(provider_id))
+            providers_mod.remove_custom(provider_id)
+        elif isinstance(provider_id, str) and provider_id in providers_mod.KNOWN_PROVIDERS:
+            remove_key(providers_mod.KNOWN_PROVIDERS[provider_id].env_var)
+            providers_mod.disable_known(provider_id)
+        else:
+            raise CredentialError("Only added providers can be removed.")
+        return credentials_payload()
 
     def preview_configuration(self, body: dict[str, Any]) -> dict[str, Any]:
         """Resolve a new-run form exactly as ``create_run`` would, without creating anything."""
@@ -1038,6 +1168,15 @@ def _make_handler(app: CouncilWebApp) -> type[BaseHTTPRequestHandler]:
                     return
                 if path == "/api/credentials/test":
                     self._send_json(HTTPStatus.OK, app.check_credential(body))
+                    return
+                if path == "/api/providers/add":
+                    self._send_json(HTTPStatus.OK, app.add_provider(body))
+                    return
+                if path == "/api/providers/update":
+                    self._send_json(HTTPStatus.OK, app.update_provider(body))
+                    return
+                if path == "/api/providers/remove":
+                    self._send_json(HTTPStatus.OK, app.remove_provider(body))
                     return
 
                 if path.startswith("/api/runs/"):

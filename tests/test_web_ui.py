@@ -361,7 +361,7 @@ class WebUITests(unittest.TestCase):
             text = json.dumps(payload)
             for value in ("sk-ant-very-secret", "gsk_another_secret", "sk-super-secret", "123456", "987654"):
                 self.assertNotIn(value, text)
-        allowed_keys = {"id", "label", "example_model", "status", "env_vars", "set_by"}
+        allowed_keys = {"id", "label", "example_model", "status", "env_vars", "set_by", "kind"}
         for item in providers["providers"]:
             self.assertEqual(allowed_keys, set(item))
 

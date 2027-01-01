@@ -107,6 +107,8 @@
     alert: "M12 4 2.8 19.5h18.4zM12 10v4.5M12 17.3v.01",
     info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.8v.01",
     x: "M6 6l12 12M18 6 6 18",
+    pencil: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
+    server: "M4 4.5h16v6H4zM4 13.5h16v6H4zM7.5 7.5h.01M7.5 16.5h.01",
     xCircle: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 9l6 6M15 9l-6 6",
     circle: "M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16z",
     chevronRight: "M9.5 6l6 6-6 6",
@@ -1298,15 +1300,17 @@
       h("div", { class: "panel-head" },
         h("div", null, h("h2", { id: "keys-h", text: "API keys" }),
           h("p", { class: "hint", text: "Add a key for each provider you want on the council. Saved keys stay on this computer and are used by this UI and by the ai-council command." })),
-        h("button", { type: "button", class: "btn btn-sm", onclick: () => loadKeys(keysBox, pathBox) }, icon("refresh"), "Check again")),
+        h("div", { class: "head-actions" },
+          h("button", { type: "button", class: "btn btn-sm btn-ghost", onclick: () => loadKeys(keysBox, pathBox) }, icon("refresh"), "Check again"),
+          h("button", { type: "button", class: "btn btn-sm btn-primary", id: "add-provider", onclick: (evt) => openProviderDialog(null, () => loadKeys(keysBox, pathBox), evt.currentTarget) }, icon("plus"), "Add provider"))),
       keysBox,
       h("div", { class: "panel-body precedence" },
         h("h3", { class: "label", text: "Which key is used" }),
         h("ol", null,
           h("li", null, "The provider's environment variable, such as ", h("code", { text: "GROQ_API_KEY" }), "."),
-          h("li", null, h("code", { text: "AI_COUNCIL_API_KEY" }), " in the environment, for any provider."),
+          h("li", null, h("code", { text: "AI_COUNCIL_API_KEY" }), " in the environment, for any built-in provider. Custom endpoints use only their own variable."),
           h("li", null, "A key saved here.")),
-        h("p", { class: "hint", text: "Saved keys are written to this file, readable only by your user account. They are never shown again, sent to the browser, or written to logs and reports." }),
+        h("p", { class: "hint", text: "Saved keys are written to this file, readable only by your user account. They are never shown again, sent to the browser, or written to logs and reports. Added providers are listed in providers.json in the same folder, which holds no keys." }),
         pathBox));
 
     const themeSeg = segmented("theme", [["system", "System", "monitor"], ["light", "Light", "sun"], ["dark", "Dark", "moon"]], prefs.theme, (v) => { prefs.theme = v; savePrefs(); applyAppearance(); });
@@ -1383,8 +1387,9 @@
         h("span", null, ic ? icon(ic, "ico-sm") : null, label))));
   }
 
-  const PROVIDER_INITIALS = { openai: "OA", anthropic: "An", google: "G", openrouter: "OR", groq: "Gq", deepseek: "DS", mistral: "Mi", together: "To", ollama: "Ol" };
-  async function loadKeys(box, pathBox) {
+  const PROVIDER_INITIALS = { openai: "OA", anthropic: "An", google: "G", openrouter: "OR", groq: "Gq", deepseek: "DS", mistral: "Mi", together: "To", ollama: "Ol", xai: "xA", fireworks: "Fw", cerebras: "Cb", perplexity: "Px" };
+  let lastCreds = null;
+  async function loadKeys(box, pathBox, focusId) {
     let creds, providers;
     try {
       [creds, providers] = await Promise.all([api("/api/credentials"), api("/api/providers")]);
@@ -1396,7 +1401,12 @@
     pathBox.replaceChildren(icon("lock", "ico-sm"), h("span", { text: creds.path }));
     const statusById = {};
     providers.providers.forEach((p) => { statusById[p.id] = p; });
-    box.replaceChildren(...creds.providers.map((p) => keyRow(p, statusById[p.id] || {}, () => loadKeys(box, pathBox))));
+    lastCreds = creds;
+    box.replaceChildren(...creds.providers.map((p) => keyRow(p, statusById[p.id] || {}, (next) => loadKeys(box, pathBox, next))));
+    if (focusId) {
+      const row = byId("key-" + focusId);
+      if (row) { row.classList.add("flash"); row.scrollIntoView({ block: "nearest" }); const b = row.querySelector(".key-actions button"); if (b) b.focus(); }
+    }
   }
   function keyRow(p, st, reload) {
     const row = h("li", { class: "key-row", id: "key-" + p.id });
@@ -1416,6 +1426,16 @@
       badge = h("span", { class: "badge bad" }, icon("key"), "Missing");
       detail = [h("span", { class: "mono", text: p.env_var || (p.env_vars || [])[0] || "" }), st.example_model ? h("span", null, "e.g. ", h("span", { class: "mono", text: st.example_model })) : null];
     }
+    if (p.kind === "custom" && p.custom) {
+      const cx = p.custom;
+      detail = [h("span", { class: "mono", text: cx.base_url }), h("span", { text: cx.api_style === "anthropic" ? "Anthropic API" : "OpenAI API" })];
+      if (p.in_environment) detail.push(h("span", null, "Key from ", h("span", { class: "mono", text: p.in_environment })));
+      else if (p.saved) detail.push(h("span", { text: p.saved_at ? "Key saved " + dateTime(p.saved_at) : "Key saved" }));
+      else detail.push(h("span", { class: "mono", text: cx.env_var }));
+      if (st.status === "not_needed" && !p.in_environment && !p.saved) badge = h("span", { class: "badge" }, "Local, no key needed");
+      detail.push(h("span", null, "Seats use ", h("span", { class: "mono", text: cx.example_model || cx.slug + "/<model>" })));
+    }
+    const kindTag = p.kind === "custom" ? h("span", { class: "tag" }, "Custom") : p.kind === "known" ? h("span", { class: "tag" }, "Added") : null;
     const actions = h("div", { class: "key-actions" });
     const hasKey = Boolean(p.in_environment || p.saved);
     if (p.testable && hasKey) {
@@ -1464,13 +1484,199 @@
       });
       actions.append(remove);
     }
+    if (p.kind === "custom" || p.kind === "known") {
+      const more = h("span", { class: "key-more" });
+      if (p.kind === "custom") {
+        more.append(h("button", { type: "button", class: "icon-btn", "aria-label": "Edit " + p.label, title: "Edit", onclick: (evt) => openProviderDialog(p, reload, evt.currentTarget) }, icon("pencil", "ico-sm")));
+      }
+      const drop = h("button", { type: "button", class: "icon-btn danger", "aria-label": "Remove provider " + p.label, title: "Remove provider" }, icon("x", "ico-sm"));
+      drop.addEventListener("click", () => {
+        const original = Array.from(actions.childNodes);
+        const yes = h("button", { type: "button", class: "btn btn-sm btn-danger" }, icon("trash"), "Remove provider");
+        const keep = h("button", { type: "button", class: "btn btn-sm btn-ghost" }, "Keep");
+        const restore = () => { actions.replaceChildren(...original); drop.focus(); };
+        actions.replaceChildren(h("span", { class: "hint", text: p.saved ? "Remove " + p.label + " and its saved key?" : "Remove " + p.label + " from this list?" }), yes, keep);
+        keep.addEventListener("click", restore);
+        yes.addEventListener("keydown", (evt) => { if (evt.key === "Escape") restore(); });
+        yes.addEventListener("click", async () => {
+          yes.disabled = true;
+          try {
+            await post("/api/providers/remove", { provider: p.id });
+            toast(p.label + " removed", "trash");
+            reload();
+            setTimeout(() => { const add = byId("add-provider"); if (add) add.focus(); }, 60);
+          } catch (err) {
+            restore();
+            result.replaceChildren(notice("bad", "The provider was not removed.", err.message));
+          }
+        });
+        yes.focus();
+      });
+      more.append(drop);
+      actions.append(more);
+    }
     row.append(
       h("div", { class: "key-id" },
-        h("span", { class: "logo", "aria-hidden": "true", text: PROVIDER_INITIALS[p.id] || p.label.slice(0, 2) }),
-        h("span", { class: "name" }, h("span", { text: p.label }), badge),
+        h("span", { class: "logo" + (p.kind === "custom" ? " custom" : ""), "aria-hidden": "true" }, p.kind === "custom" ? icon("server") : (PROVIDER_INITIALS[p.id] || p.label.slice(0, 2))),
+        h("span", { class: "name" }, h("span", { text: p.label }), kindTag, badge),
         h("span", { class: "meta" }, detail)),
       actions, result);
     return row;
+  }
+
+  // ---------------------------------------------------------------- add / edit provider dialog
+  function openProviderDialog(editing, reload, opener) {
+    const available = (lastCreds && lastCreds.available) || [];
+    const isEdit = Boolean(editing);
+    const c = isEdit ? editing.custom : null;
+    let mode = isEdit || !available.length ? "custom" : "known";
+    const err = h("div", { class: "slot", role: "alert" });
+    const fieldErr = {};
+    const field = (id, labelText, control, hintText, optional) => {
+      fieldErr[id] = h("p", { class: "field-error", id: id + "-err" });
+      control.setAttribute("aria-describedby", id + "-hint " + id + "-err");
+      return h("div", { class: "field" },
+        h("label", { class: "label", for: id }, labelText, optional ? h("span", { class: "opt", text: " optional" }) : null),
+        control,
+        hintText ? h("p", { class: "hint", id: id + "-hint", text: hintText }) : null,
+        fieldErr[id]);
+    };
+    const setErr = (id, msg) => {
+      const el = byId(id);
+      if (el) el.setAttribute("aria-invalid", msg ? "true" : "false");
+      fieldErr[id].textContent = msg || "";
+    };
+
+    // Known providers
+    const knownList = h("div", { class: "pick-list", role: "radiogroup", "aria-label": "Known providers" },
+      available.map((k, i) => h("label", { class: "pick" },
+        h("input", { type: "radio", name: "known-provider", value: k.id, checked: i === 0 }),
+        h("span", { class: "box" },
+          h("span", { class: "logo", "aria-hidden": "true", text: PROVIDER_INITIALS[k.id] || k.label.slice(0, 2) }),
+          h("span", { class: "txt" }, h("strong", { text: k.label }), h("span", { class: "mono", text: k.example_model }), h("span", { class: "mono dim", text: k.env_var }))))));
+    const knownPane = h("div", { class: "stack" },
+      available.length ? knownList : h("p", { class: "hint", text: "Every known provider is already in your list. Add a custom endpoint instead." }),
+      h("p", { class: "hint", text: "These providers speak the OpenAI API. Use them in a seat as provider/model, for example xai/grok-4." }));
+
+    // Custom endpoint
+    const name = h("input", { id: "pv-name", class: "input", autocomplete: "off", maxlength: "60", placeholder: "My gateway", value: c ? c.label : "" });
+    const slug = h("input", { id: "pv-slug", class: "input mono", autocomplete: "off", spellcheck: "false", autocapitalize: "off", maxlength: "32", placeholder: "mygw", value: c ? c.slug : "", readonly: isEdit });
+    const url = h("input", { id: "pv-url", class: "input mono", type: "url", inputmode: "url", autocomplete: "off", spellcheck: "false", placeholder: "https://gateway.example.com/v1", value: c ? c.base_url : "" });
+    const example = h("input", { id: "pv-example", class: "input mono", autocomplete: "off", spellcheck: "false", placeholder: "some-model", value: c && c.example_model ? c.example_model.slice(c.slug.length + 1) : "" });
+    const key = h("input", { id: "pv-key", class: "input mono", type: "password", autocomplete: "off", spellcheck: "false", autocapitalize: "off", "data-1p-ignore": "true", "data-lpignore": "true", placeholder: "Paste the API key" });
+    let style = c ? c.api_style : "openai";
+    const styleSeg = h("div", { class: "seg", role: "radiogroup", "aria-labelledby": "pv-style-label" },
+      [["openai", "OpenAI API"], ["anthropic", "Anthropic API"]].map(([v, l]) => h("label", null,
+        h("input", { type: "radio", name: "pv-style", value: v, checked: style === v, onchange: () => { style = v; updatePreview(); } }), h("span", { text: l }))));
+    let slugTouched = isEdit;
+    const slugify = (v) => v.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^[^a-z]+/, "").replace(/-+$/, "").slice(0, 32);
+    const preview = h("p", { class: "hint preview-line" });
+    const updatePreview = () => {
+      const sl = slug.value.trim() || "id";
+      const ex = example.value.trim() || "model-name";
+      const envName = sl.toUpperCase().replace(/-/g, "_") + "_API_KEY";
+      preview.replaceChildren("Seats use ", h("code", { text: sl + "/" + ex }), ". Key variable ", h("code", { text: envName }), ".");
+    };
+    name.addEventListener("input", () => { if (!slugTouched) slug.value = slugify(name.value); updatePreview(); });
+    slug.addEventListener("input", () => { slugTouched = true; updatePreview(); });
+    example.addEventListener("input", updatePreview);
+    updatePreview();
+    const customPane = h("div", { class: "stack" },
+      h("div", { class: "grid-2" },
+        field("pv-name", "Name", name, null, false),
+        field("pv-slug", "ID", slug, isEdit ? "The ID cannot change." : "Lowercase letters, digits and hyphens.", false)),
+      field("pv-url", "Base URL", url, "The URL before /chat/completions (or /messages). https:// is required, except for localhost.", false),
+      h("div", { class: "field" }, h("span", { class: "label", id: "pv-style-label", text: "Compatible with" }), styleSeg),
+      field("pv-example", "Example model", example, "Shown as a suggestion when picking seat models.", true),
+      isEdit ? null : field("pv-key", "API key", key, "Stored on this computer only and never shown again. Leave blank for a local server that needs no key.", true),
+      preview);
+
+    const keyKnown = h("input", { id: "pk-key", class: "input mono", type: "password", autocomplete: "off", spellcheck: "false", autocapitalize: "off", "data-1p-ignore": "true", "data-lpignore": "true", placeholder: "Paste the API key" });
+    if (available.length) knownPane.append(field("pk-key", "API key", keyKnown, "You can also add it later, or set the environment variable instead.", true));
+
+    const body = h("div", { class: "dialog-body" });
+    const show = () => {
+      body.replaceChildren(mode === "known" ? knownPane : customPane);
+      submit.replaceChildren(icon(isEdit ? "check" : "plus"), isEdit ? "Save changes" : "Add provider");
+      submit.disabled = mode === "known" && !available.length;
+    };
+    const tabs = isEdit ? null : h("div", { class: "seg dialog-tabs", role: "radiogroup", "aria-label": "Provider type" },
+      [["known", "Known provider", "plug"], ["custom", "Custom endpoint", "server"]].map(([v, l, ic]) => h("label", null,
+        h("input", { type: "radio", name: "pv-mode", value: v, checked: mode === v, onchange: () => { mode = v; err.replaceChildren(); show(); } }), h("span", null, icon(ic, "ico-sm"), l))));
+    const submit = h("button", { type: "submit", class: "btn btn-primary" });
+    const cancel = h("button", { type: "button", class: "btn btn-ghost" }, "Cancel");
+    const closeX = h("button", { type: "button", class: "icon-btn", "aria-label": "Close" }, icon("x", "ico-sm"));
+    const form = h("form", { class: "dialog-form", method: "dialog", autocomplete: "off", novalidate: true },
+      h("header", { class: "dialog-head" },
+        h("div", null, h("h2", { id: "pv-title", text: isEdit ? "Edit " + editing.label : "Add a provider" }),
+          h("p", { class: "hint", text: isEdit ? "Change where requests for " + c.slug + "/ models are sent." : "Pick a known API, or connect any OpenAI- or Anthropic-compatible endpoint." })),
+        closeX),
+      tabs, body, err,
+      h("footer", { class: "dialog-foot" }, cancel, submit));
+    const dlg = h("dialog", { class: "dialog", "aria-labelledby": "pv-title" }, form);
+    const wipe = () => { key.value = ""; keyKnown.value = ""; };
+    const close = () => { wipe(); dlg.close(); };
+    dlg.addEventListener("close", () => { wipe(); dlg.remove(); if (opener && opener.isConnected) opener.focus(); });
+    dlg.addEventListener("click", (evt) => { if (evt.target === dlg) close(); });
+    cancel.addEventListener("click", close);
+    closeX.addEventListener("click", close);
+
+    form.addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      err.replaceChildren();
+      let payload;
+      if (mode === "known") {
+        const picked = knownList.querySelector("input:checked");
+        if (!picked) { err.replaceChildren(notice("bad", "Pick a provider.", null)); return; }
+        payload = { kind: "known", id: picked.value, key: keyKnown.value.trim() || undefined };
+        if (/\s/.test(keyKnown.value.trim())) { setErr("pk-key", "Keys do not contain spaces."); keyKnown.focus(); return; }
+      } else {
+        ["pv-name", "pv-slug", "pv-url", "pv-example", "pv-key"].forEach((id) => { if (fieldErr[id]) setErr(id, ""); });
+        const problems = [];
+        if (!/^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$/.test(slug.value.trim())) problems.push(["pv-slug", "Use 1 to 32 lowercase letters, digits or hyphens, starting with a letter."]);
+        let parsed = null;
+        try { parsed = new URL(url.value.trim()); } catch (e) { parsed = null; }
+        if (!parsed) problems.push(["pv-url", "Enter a full URL, such as https://gateway.example.com/v1."]);
+        else if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname))) problems.push(["pv-url", "Use https://. Plain http:// is allowed only for localhost."]);
+        else if (parsed.username || parsed.password) problems.push(["pv-url", "Do not put a user name or key in the URL."]);
+        else if (parsed.search || parsed.hash) problems.push(["pv-url", "Remove the query string or fragment."]);
+        if (/\s/.test(example.value.trim())) problems.push(["pv-example", "Model names have no spaces."]);
+        if (!isEdit && /\s/.test(key.value.trim())) problems.push(["pv-key", "Keys do not contain spaces."]);
+        if (problems.length) {
+          problems.forEach(([id, msg]) => setErr(id, msg));
+          byId(problems[0][0]).focus();
+          return;
+        }
+        payload = { slug: slug.value.trim(), label: name.value.trim() || slug.value.trim(), base_url: url.value.trim(), api_style: style, example_model: example.value.trim() || null };
+        if (!isEdit) { payload.kind = "custom"; payload.key = key.value.trim() || undefined; }
+      }
+      submit.disabled = true;
+      try {
+        const res = await post(isEdit ? "/api/providers/update" : "/api/providers/add", payload);
+        const label = isEdit ? editing.label : ((res.providers || []).find((x) => x.id === res.added) || {}).label || "Provider";
+        close();
+        toast(isEdit ? label + " updated" : label + " added", "check");
+        reload(isEdit ? editing.id : res.added);
+        refreshModelSuggestions();
+      } catch (e) {
+        submit.disabled = false;
+        err.replaceChildren(notice("bad", isEdit ? "The changes were not saved." : "The provider was not added.", e.message));
+      }
+    });
+
+    show();
+    document.body.append(dlg);
+    dlg.showModal();
+    const first = mode === "known" ? knownList.querySelector("input:checked") : (isEdit ? url : name);
+    if (first) first.focus();
+  }
+  async function refreshModelSuggestions() {
+    try {
+      const fresh = await api("/api/meta");
+      const list = byId("model-suggestions");
+      if (list && fresh.model_suggestions) list.replaceChildren(...fresh.model_suggestions.map((m) => h("option", { value: m })));
+      if (meta) meta.model_suggestions = fresh.model_suggestions;
+    } catch (e) { /* suggestions are a convenience */ }
   }
   function openKeyForm(row, p, reload, opener) {
     const existing = row.querySelector(".key-form");
