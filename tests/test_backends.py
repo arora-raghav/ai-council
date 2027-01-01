@@ -423,7 +423,7 @@ class BackendStatusTests(unittest.TestCase):
         for leaked in ("SECRET123", "sgamp_", "person@example.com", '"token"', '"accounts"'):
             self.assertNotIn(leaked, text)
         call = self.runs[0]
-        self.assertEqual(["/usr/local/bin/amp", "account", "list", "--json"], call["args"])
+        self.assertEqual([str(Path("/usr/local/bin/amp")), "account", "list", "--json"], call["args"])
         self.assertEqual(subprocess.DEVNULL, call["stdin"])
         self.assertEqual(subprocess.DEVNULL, call["stderr"])
         self.assertEqual(ORIGIN, call["env"]["AMP_URL"])
