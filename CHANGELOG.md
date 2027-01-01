@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The web UI refuses requests with a foreign `Host` header (DNS rebinding).
 
 ### Added
+- The local web UI is redesigned as a product: a Home page that explains the council, a run list and reports, a New run page with a live seating-chart preview, and Settings. Light and dark themes, a vendored OFL font (Schibsted Grotesk), and a stricter CSP (`style-src 'self'`, CSS and JS served as package files).
+- API keys can be saved from the web UI's Settings (`GET/POST /api/credentials`, `POST /api/credentials/remove`, `POST /api/credentials/test`). Keys are stored in `credentials.json` in the AI Council home with mode 0600, are never returned or logged, and environment variables take precedence. The API transport uses saved keys. "Test" calls a free model-list endpoint.
 - The local web UI has a redesigned layout: a run list beside the report, a council editor with a model per seat and a one-click six-vendor council, light and dark themes, density and report-layout settings (stored in the browser), and a provider key panel that shows only whether each key is set. New endpoints: `GET /api/providers` and `POST /api/preview` (resolves a new-run form without starting it; CSRF-protected).
 - The web UI report shows the plain-language answer, follow-up answers, evidence, objection verdicts, models per seat and usage.
 - `ai-council recover` shows what blocks a saved run, and on request allows another attempt (`--retry-unknown`) or clears a stale lock (`--clear-lock`).

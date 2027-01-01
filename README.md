@@ -275,11 +275,16 @@ Replies that are already saved are never paid for again.
 
 ### Local Web UI (`ai-council ui`)
 
-`ai-council ui --open` serves a page on `127.0.0.1` for starting runs and reading their reports. It checks the `Host` header and a per-session CSRF token, and it never displays or returns API keys.
+`ai-council ui --open` serves a page on `127.0.0.1` for starting runs and reading their reports. It checks the `Host` header and a per-session CSRF token, uses a strict Content Security Policy, and loads nothing from the network.
 
-- **Council editor:** a model for each seat (Analyst, Critic, Practical, Coordinator, Devil's Advocate, Explainer, Intake) plus an "All seats" default, the same as `--model role=provider/model` and `--model all=...`. One click fills in the six-vendor council from the live demo. Before you start, each seat shows the model it will use and whether its provider key is set.
-- **Settings:** theme (system, light or dark), density, and the order of report sections and which start expanded, saved in this browser only. A provider table shows which keys are set or missing and the environment variable to set.
-- **Reports:** the plain-language answer, the council's answer, recommendations with evidence, disagreements, Devil's Advocate objections and verdicts, follow-up questions, and the models, calls, tokens and estimated cost of the run.
+![AI Council web UI home](docs/design/web-ui/home.jpg)
+
+- **Home:** what the council does and how, with the seating chart, the pipeline, the seats and your saved runs.
+- **New run:** a model for each seat (Analyst, Critic, Practical, Coordinator, Devil's Advocate, Explainer, Intake) plus an "All seats" default, the same as `--model role=provider/model` and `--model all=...`. One click fills in the six-vendor council from the live demo. A preview shows each seat's model and whether its provider key is set.
+- **Reports:** the plain-language answer, the council's answer, recommendations with evidence, disagreements, Devil's Advocate objections and verdicts, follow-up questions, and the models, calls, tokens and estimated cost of the run. Live progress while a run is going.
+- **Settings:** save, replace, test or remove a key per provider; theme (system, light or dark), density, report section order, and defaults for new runs (saved in this browser).
+
+**Saved keys.** Keys entered in Settings are stored in `credentials.json` in the AI Council home directory (see below; never in your repository), written with owner-only permissions (0600). They are never shown again, returned by the API or logged. Environment variables always take precedence: the provider's own variable, then `AI_COUNCIL_API_KEY`, then the saved key. "Test" lists the provider's models, which costs no tokens.
 
 ### Machine-Readable Reports (`report.json` & `report.sarif`)
 

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>AI Council</title>
+<link rel="preload" href="/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js"></script>
+</head>
+<body data-csrf="__CSRF_TOKEN__" data-view="loading">
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="app">
+  <header class="rail">
+    <a class="brand" href="#/" aria-label="AI Council home">
+      <span class="brand-mark" data-icon="mark" aria-hidden="true"></span>
+      <span class="brand-name">AI Council</span>
+    </a>
+    <nav class="nav" aria-label="Primary">
+      <a href="#/" data-nav="home"><span data-icon="home" aria-hidden="true"></span><span>Home</span></a>
+      <a href="#/runs" data-nav="runs"><span data-icon="runs" aria-hidden="true"></span><span>Runs</span></a>
+      <a href="#/new" data-nav="new"><span data-icon="plus" aria-hidden="true"></span><span>New run</span></a>
+      <a href="#/settings" data-nav="settings"><span data-icon="settings" aria-hidden="true"></span><span>Settings</span></a>
+    </nav>
+    <div class="rail-recent" aria-labelledby="recent-h">
+      <h2 id="recent-h" class="rail-heading">Recent runs</h2>
+      <ul id="recent-runs" class="recent-list"></ul>
+    </div>
+    <div class="rail-foot">
+      <span class="local-badge"><span data-icon="lock" aria-hidden="true"></span><span>Local only, on this computer</span></span>
+    </div>
+  </header>
+  <main id="main" tabindex="-1" aria-busy="true"></main>
+<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+</div>
+<datalist id="model-suggestions"></datalist>
+</body>
+</html>

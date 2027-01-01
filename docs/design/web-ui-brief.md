@@ -45,8 +45,7 @@ prevention 1, recognition over recall 2, efficiency 1, minimalism 3, error recov
 ## Non-goals
 
 - No server-side settings, accounts or remote access. Loopback, Host check and CSRF stay as they are.
-- No key entry in the UI: keys stay in environment variables, and the UI reports only set or missing.
-- No build step, CDN or third-party assets: inline CSS and one JS file, as before.
+- No build step, CDN or runtime network assets. CSS, JS and one OFL font ship as package data.
 - Composing custom specialist roles and comparing runs stay CLI features for now.
 
 ## Success criteria
@@ -56,7 +55,53 @@ prevention 1, recognition over recall 2, efficiency 1, minimalism 3, error recov
 - No API response, page or log contains key material (tested).
 - Existing API stays backward compatible; all existing tests pass.
 
+## Second pass: product redesign
+
+Feedback on the first pass: functional, but it read as a bare developer tool rather than a product. The second
+pass keeps every function and all product facts, and treats the first look as the anti-reference.
+
+### Direction
+
+- **World:** a deliberating chamber. Seats, a presiding coordinator, evidence on the record.
+- **Signature element:** a hemicycle (parliament seating chart) drawn in SVG. Arc seats follow pipeline order,
+  the Coordinator presides from a brass chair at the centre, and each seat takes its model maker's colour. It is
+  the hero on Home, the live preview on New run and the council card on each report.
+- **Palette:** deep "bench green" chamber (`#0f3a2f`), brand green `#1b5a48` (dark theme `#6cc4a1`) for actions,
+  brass `#a9781f` / `#d9a94a` reserved for verified evidence and drafts, a cool paper ground (`#f3f5f3`, dark
+  `#0b1210`) and eight vendor hues. Status colours are never the only signal; each badge has an icon and words.
+- **Type:** Schibsted Grotesk (variable, OFL, vendored in `web/fonts/`) for all text; the system mono for model
+  IDs, paths and environment variables.
+- **Motion:** one seat-in sequence on the Home chamber, list stagger and toast slide-in. All disabled under
+  `prefers-reduced-motion`.
+
+### Information architecture
+
+An app shell with a left rail (top bar under 1024 px, four tabs under 600 px) and hash routes, so back and
+forward work:
+
+| Route | Purpose |
+| --- | --- |
+| `#/` Home | What the council does and how: hero chamber, the seven-step pipeline, seats and vendors, trust features (citation checks against the snapshot, blind critique, Devil's Advocate, local-only), and the saved runs. |
+| `#/runs`, `#/runs/<id>` | Searchable, filterable run list; report with the answer first, ordered collapsible sections, council and evidence aside, live progress while running. |
+| `#/new` | Question, depth and preset; a row per seat with key status; a summary card with a live preview chamber that marks seats missing a key. `#/new?demo` loads the six-vendor council. |
+| `#/settings/*` | API keys, appearance (theme, density, report layout), run defaults and storage. |
+
+### Saving API keys
+
+Keys can now be entered in Settings. The rules:
+
+- Accepted only by `POST /api/credentials` on the loopback server, with the CSRF token and Host check.
+- Stored in `credentials.json` in the AI Council home (`AI_COUNCIL_HOME`, default outside the repo), written
+  atomically with mode 0600 in a 0700 directory; symlinked files are refused.
+- Never returned by any endpoint, never logged and never rendered back, not even the last characters. The UI shows
+  only "Saved" and when.
+- Environment variables win. Precedence: the provider's own variables, then `AI_COUNCIL_API_KEY`, then the saved key.
+  The API transport reads saved keys, so runs started from the CLI or the UI both use them.
+- "Test" calls the provider's model-list (or key-info) endpoint, which costs no tokens, and reports only
+  accepted, rejected or unreachable.
+
 ## Screenshots
 
-`docs/design/web-ui/`: `before.jpg` (previous UI), `run-detail.jpg`, `new-run-per-seat.jpg`, `provider-keys.jpg`,
-`running-dark.jpg`, `narrow-new-run.jpg`. All taken against a local test server with a fake transport (no model calls).
+`docs/design/web-ui/`: `before.jpg` (the original UI), `home.jpg`, `home-dark.jpg`, `run-detail.jpg`,
+`running.jpg`, `new-run.jpg`, `settings-keys.jpg`, `narrow-home.jpg` and `narrow-settings-dark.jpg` (390 px).
+All taken against a local test server with copies of the demo runs and a fake transport (no model calls).

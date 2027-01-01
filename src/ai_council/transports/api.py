@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from ..credentials import lookup_key
 from .base import (
     TransportError,
     TransportRejectedError,
@@ -58,10 +59,15 @@ def _is_local_url(url: str) -> bool:
 
 
 def _api_key(model: str, url: str, env_vars: tuple[str, ...]) -> str | None:
-    """The key for ``model``; raises when the endpoint needs one and none is set."""
-    key = next((os.environ[k].strip() for k in env_vars if os.environ.get(k, "").strip()), None)
+    """The key for ``model``; raises when the endpoint needs one and none is set.
+
+    Environment variables come first; a key saved with ``ai-council ui`` Settings is the fallback.
+    """
+    key = lookup_key(env_vars)
     if key is None and not model.startswith("ollama/") and not _is_local_url(url):
-        raise TransportRejectedError("Missing API key: set " + " or ".join(env_vars))
+        raise TransportRejectedError(
+            "Missing API key: set " + " or ".join(env_vars) + " or save a key in ai-council ui Settings"
+        )
     return key
 
 
