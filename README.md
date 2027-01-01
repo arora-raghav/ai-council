@@ -183,6 +183,27 @@ AI Council ships with a zero-bloat `ApiTransport` (`--transport api`, default) a
 | **Custom OpenAI / Anthropic Endpoint** | `openai/<model>` or `anthropic/<model>` | `--base-url https://your-gateway.example/v1` |
 | **Amp Workspace (optional extra)** | `provider/model` | `pip install "ai-council-cli[amp]"` + `ai-council setup --origin https://<workspace>.ampcode.app` |
 
+#### Sign-in backends (per seat)
+
+A single seat can run on an account you are already signed in to instead of an API key. Prefix that seat's model with the backend; the other seats keep using their keys:
+
+| Backend | Seat model | Setup | Billing |
+|---|---|---|---|
+| **Amp** | `amp/<provider>/<model>`, e.g. `amp/anthropic/claude-sonnet-4-6` | `pip install "ai-council-cli[amp]"`, the Amp CLI on `PATH` and `amp login`, then `ai-council setup --origin https://ampcode.com` (or your workspace) | Your Amp account; these calls are shown as "billed to your sign-in", not priced per token |
+
+```bash
+ai-council --prompt "Bound the queue or autoscale?" --model all=openai/gpt-5 --model critic=amp/anthropic/claude-sonnet-4-6
+```
+
+In the web UI, **Settings → Sign-ins** shows whether the Amp SDK and CLI are installed, the workspace, and whether an account is signed in, with the command that fixes each. **New run** badges each `amp/` seat and warns before the run starts if its sign-in is not ready. The check runs `amp account list --json` and keeps only whether an account is listed: AI Council never reads, stores or logs a sign-in token. An `amp/` seat runs under the same zero-tool settings as `--transport amp`, and any tool call in its reply fails the call. `--transport amp` still runs every seat in Amp, as before.
+
+You sign in with your own account, and usage counts against that account. Follow the provider's terms for using it from a local tool.
+
+**Evaluated and not offered:**
+
+- **Claude Pro/Max sign-in (Claude Agent SDK).** Anthropic's [legal and compliance page](https://code.claude.com/docs/en/legal-and-compliance) says developers building products with the Agent SDK should use API key authentication, and that Anthropic does not permit third-party developers to route requests through Free, Pro, Max or Ultra plan credentials on behalf of their users ([Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview) says the same). Use `anthropic/<model>` with an API key.
+- **GitHub Copilot sign-in (Copilot SDK).** `github-copilot-sdk` is deprecated in favour of `microsoft-copilot-sdk` (alpha). It can ask for an empty tool allowlist, but AI Council could not verify that a session runs with no tools at all (built-in GitHub MCP server, sub-agents, skills, extensions and plugins are all separate options), which every seat requires.
+
 ---
 
 ## CLI & Configuration Reference
@@ -280,9 +301,9 @@ Replies that are already saved are never paid for again.
 ![AI Council web UI home](docs/design/web-ui/home.jpg)
 
 - **Home:** what the council does and how, with the seating chart, the pipeline, the seats and your saved runs.
-- **New run:** a model for each seat (Analyst, Critic, Practical, Coordinator, Devil's Advocate, Explainer, Intake) plus an "All seats" default, the same as `--model role=provider/model` and `--model all=...`. One click fills in the six-vendor council from the live demo. A preview shows each seat's model and whether its provider key is set.
+- **New run:** a model for each seat (Analyst, Critic, Practical, Coordinator, Devil's Advocate, Explainer, Intake) plus an "All seats" default, the same as `--model role=provider/model` and `--model all=...`. One click fills in the six-vendor council from the live demo. A preview shows each seat's model and whether its provider key is set, or for an `amp/` seat whether the Amp sign-in is ready.
 - **Reports:** the plain-language answer, the council's answer, recommendations with evidence, disagreements, Devil's Advocate objections and verdicts, follow-up questions, and the models, calls, tokens and estimated cost of the run. Live progress while a run is going.
-- **Settings:** save, replace, test or remove a key per provider; theme (system, light or dark), density, report section order, and defaults for new runs (saved in this browser).
+- **Settings:** save, replace, test or remove a key per provider; see whether each sign-in backend is installed and signed in (Sign-ins); theme (system, light or dark), density, report section order, and defaults for new runs (saved in this browser).
 - **Add provider:** add a known OpenAI-compatible API (xAI `XAI_API_KEY`, Fireworks `FIREWORKS_API_KEY`, Cerebras `CEREBRAS_API_KEY`, Perplexity `PERPLEXITY_API_KEY`; these also work from the CLI without adding them, e.g. `--model critic=xai/grok-4`) or a custom OpenAI- or Anthropic-compatible endpoint with a name, an ID used as the model prefix, a base URL and an optional key. Custom endpoints are saved in `providers.json` beside `credentials.json` (0600, no keys inside) and work from the CLI too: `--model analyst=mygw/some-model`. Their key is `<ID>_API_KEY` (for `my-gw`, `MY_GW_API_KEY`), from the environment or saved in Settings; the shared `AI_COUNCIL_API_KEY` is never sent to a custom host. Base URLs must be `https://` (plain `http://` only for localhost), without credentials, query or fragment.
 
 **Saved keys.** Keys entered in Settings are stored in `credentials.json` in the AI Council home directory (see below; never in your repository), written with owner-only permissions (0600). They are never shown again, returned by the API or logged. Environment variables always take precedence: the provider's own variable, then `AI_COUNCIL_API_KEY`, then the saved key. "Test" lists the provider's models, which costs no tokens.

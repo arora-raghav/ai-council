@@ -802,6 +802,12 @@ def _usage_section(usage_summary: dict | None) -> str:
             f"<li><span class=\"k\">Estimated cost:</span> ${totals['estimated_cost_usd']:.4f} "
             f"({html.escape(_one_line(totals.get('cost_availability', 'estimated')))})</li>"
         )
+    subscription_calls = totals.get("subscription_calls")
+    if isinstance(subscription_calls, int) and subscription_calls > 0:
+        rows.append(
+            f"<li><span class=\"k\">Sign-in billing:</span> {subscription_calls} "
+            f"call{'s' if subscription_calls != 1 else ''} billed to your Amp account, not priced here</li>"
+        )
     if not rows:
         return ""
     note = html.escape(_one_line(usage_summary.get("pricing_source", "")) or "Estimated from local records.")

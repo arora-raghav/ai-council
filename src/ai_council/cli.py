@@ -18,6 +18,7 @@ from pathlib import Path
 
 from . import (
     __version__,
+    backends,
     batch,
     bundles,
     citations,
@@ -38,6 +39,7 @@ from .config import (
     _read_text_file,
     apply_model_overrides,
     resolve_configuration,
+    uses_amp,
     validate_configuration,
 )
 from .ledger import LedgerError, _local_file, recover_run, save_json
@@ -241,7 +243,10 @@ def _build_run_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--model",
         action="append",
-        help="Override a role: role=provider/model, or all=provider/model for every role",
+        help=(
+            "Override a role: role=provider/model, or all=provider/model for every role. "
+            "Prefix amp/ to run that role in your Amp workspace, e.g. critic=amp/anthropic/claude-sonnet-4-6"
+        ),
     )
     parser.add_argument(
         "--context",
@@ -1150,6 +1155,8 @@ def _handle_setup(args: argparse.Namespace) -> int:
         print(f"Home: {get_home()}")
         print(f"Origin: {origin or '(none)'}")
         print(f"Runs directory: {get_runs_dir()}")
+        amp = backends.amp_status()
+        print("Amp seats (amp/<provider>/<model>): " + ("ready" if amp["ready"] else "not ready; " + amp["problem"]))
     return 0
 
 
@@ -1198,7 +1205,7 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
         manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
         configuration = validate_configuration(manifest.get("council_config", DEFAULT_CONFIGURATION))
         origin = ""
-        if configuration.get("transport") == "amp":
+        if uses_amp(configuration):
             origin = current_origin()
             if not origin or (manifest.get("amp_url") and manifest["amp_url"] != origin):
                 raise ConfigurationError(
@@ -1291,7 +1298,7 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
             parser.error("--repo is required as the context root when context files are selected")
 
         origin = ""
-        if configuration.get("transport") == "amp":
+        if uses_amp(configuration):
             origin = current_origin()
             if not origin:
                 raise ConfigurationError(
