@@ -1,0 +1,1103 @@
+{
+  "advocate": {
+    "errors": [],
+    "objections": [
+      {
+        "id": "objection-1",
+        "if_right": "Change the recommendation regarding atomic concurrency fixes from a major shipping blocker to a standard hygiene update, as SQLite's single-writer lock already serializes the sequence.",
+        "objection": "The draft concludes the handler is unsafe due to concurrency and SQL injection, but assumes check_same_thread=False on a global sqlite3 connection makes the app vulnerable. SQLite serializes all writes by default via its underlying lock, meaning traditional concurrency races between threads on a single connection do not corrupt the database state as claimed. If right, the concurrency risk is overstated and does not block shipping once basic parameterization and validation are applied.",
+        "response": "SQLite serialises write commits, but the check on line 17 happens before any write, so two requests can both pass it and each commit within the total; only a conditional UPDATE or row lock closes that gap.",
+        "verdict": "rejected"
+      }
+    ]
+  },
+  "blocked_reason": null,
+  "citations": {
+    "findings": {
+      "analyst-1": [
+        {
+          "end_line": 8,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Exact substring match in cited lines",
+          "start_line": 8,
+          "status": "exact",
+          "valid": true
+        }
+      ],
+      "analyst-2": [
+        {
+          "end_line": 21,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Exact substring match in cited lines",
+          "start_line": 19,
+          "status": "exact",
+          "valid": true
+        },
+        {
+          "end_line": 18,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Exact substring match in cited lines",
+          "start_line": 17,
+          "status": "exact",
+          "valid": true
+        }
+      ],
+      "critic-1": [
+        {
+          "end_line": 8,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Exact substring match in cited lines",
+          "start_line": 8,
+          "status": "exact",
+          "valid": true
+        }
+      ],
+      "critic-2": [
+        {
+          "end_line": 18,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Quote matches cited lines after whitespace normalization",
+          "start_line": 16,
+          "status": "approximate",
+          "valid": false
+        },
+        {
+          "end_line": 19,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Exact substring match in cited lines",
+          "start_line": 19,
+          "status": "exact",
+          "valid": true
+        }
+      ],
+      "critic-3": [
+        {
+          "end_line": 4,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Exact substring match in cited lines",
+          "start_line": 4,
+          "status": "exact",
+          "valid": true
+        },
+        {
+          "end_line": 21,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Quote matches cited lines after whitespace normalization",
+          "start_line": 17,
+          "status": "approximate",
+          "valid": false
+        }
+      ],
+      "practical-1": [
+        {
+          "end_line": 8,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Exact substring match in cited lines",
+          "start_line": 8,
+          "status": "exact",
+          "valid": true
+        }
+      ],
+      "practical-2": [
+        {
+          "end_line": 20,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Exact substring match in cited lines",
+          "start_line": 17,
+          "status": "exact",
+          "valid": true
+        }
+      ],
+      "practical-3": [
+        {
+          "end_line": 4,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Exact substring match in cited lines",
+          "start_line": 4,
+          "status": "exact",
+          "valid": true
+        },
+        {
+          "end_line": 21,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Exact substring match in cited lines",
+          "start_line": 19,
+          "status": "exact",
+          "valid": true
+        }
+      ]
+    },
+    "recommendations": [
+      [
+        {
+          "end_line": 8,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Exact substring match in cited lines",
+          "start_line": 8,
+          "status": "exact",
+          "valid": true
+        }
+      ],
+      [
+        {
+          "end_line": 20,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Exact substring match in cited lines",
+          "start_line": 17,
+          "status": "exact",
+          "valid": true
+        }
+      ],
+      [
+        {
+          "end_line": 4,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Exact substring match in cited lines",
+          "start_line": 4,
+          "status": "exact",
+          "valid": true
+        },
+        {
+          "end_line": 21,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Exact substring match in cited lines",
+          "start_line": 19,
+          "status": "exact",
+          "valid": true
+        }
+      ],
+      [
+        {
+          "end_line": 21,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Exact substring match in cited lines",
+          "start_line": 19,
+          "status": "exact",
+          "valid": true
+        },
+        {
+          "end_line": 18,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Exact substring match in cited lines",
+          "start_line": 17,
+          "status": "exact",
+          "valid": true
+        }
+      ],
+      [
+        {
+          "end_line": 4,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Exact substring match in cited lines",
+          "start_line": 4,
+          "status": "exact",
+          "valid": true
+        },
+        {
+          "end_line": 21,
+          "matched_lines": null,
+          "path": "src/refunds.py",
+          "reason": "Quote matches cited lines after whitespace normalization",
+          "start_line": 17,
+          "status": "approximate",
+          "valid": false
+        }
+      ]
+    ],
+    "summary": {
+      "approximate": 3,
+      "exact": 17,
+      "invalid": 0,
+      "missing": 0,
+      "stale": 0,
+      "total": 20
+    },
+    "verified_against_snapshot": true
+  },
+  "configuration": {
+    "context_files": [
+      "src/refunds.py"
+    ],
+    "helpers": {
+      "advocate": {
+        "model": "google/gemini-3.5-flash-lite"
+      },
+      "explainer": {
+        "model": "openrouter/nvidia/nemotron-3.5-lightning:free"
+      }
+    },
+    "mode": "general",
+    "models": {
+      "analyst": "groq/qwen/qwen3.8-27b",
+      "coordinator": "deepseek/deepseek-chat",
+      "critic": "groq/openai/gpt-oss-120b",
+      "practical": "openrouter/nvidia/nemotron-3.5-super-vl:free"
+    },
+    "reasoning": "medium",
+    "transport": "api"
+  },
+  "consensus": {
+    "answer": "Verdict: do not ship this refund handler as written. The supplied excerpt (src/refunds.py lines 4, 8, 17-21) shows three defects that all three reviewers agree on, and no code was executed or fetched, so every conclusion below is reasoned from the text and each fix carries a concrete test.\n\n1. SQL injection in the order lookup (critical). get_order builds the SELECT with an f-string and embeds order_id directly in the literal, so a crafted order_id can change the query shape and read or alter rows beyond the intended order. Both analysts and the critic treat this as the primary exploitable flaw. Fix: use a placeholder tuple on line 8 and add type validation for order_id as defence in depth. Caveat kept open: the endpoint that feeds order_id is not in the supplied text, so direct exploitability assumes an unvalidated caller.\n\n2. No lower-bound validation on amount (high). The only guard is refunded + amount > total; zero or negative amounts skip it, reach payments.send_refund, and then decrement the recorded refunded balance. Fix: reject amount <= 0 (and non-numeric types) before any payment call, and cap against remaining = total - refunded rather than trusting the adapter to reject bad values.\n\n3. Non-atomic check-then-pay with payout before commit (high). The balance check on line 17, the external payments.send_refund on line 19, and the UPDATE/commit on lines 20-21 are three unprotected steps on a connection opened with check_same_thread=False. SQLite's single-writer lock prevents torn writes, but it does not stop two requests from each passing the pre-check and then both committing within the total, and it does nothing about a payout that succeeds while DB.commit fails. Fix: make the write itself the guard (UPDATE ... WHERE id = ? AND refunded + ? <= total, then check rowcount), and give the payout a durable idempotency key so a retry after a lost or failed commit cannot pay twice.\n\nOrder of work: (1) and (2) are small local fixes that need no new dependencies. (3) needs a product decision on payout ordering because an external payment call cannot be made atomic with a local transaction; the realistic shape is persist-intent-then-pay or pay-then-commit with an idempotency key and compensating reversal.\n\nNot settled by the supplied text: whether order_id and amount come from HTTP input with type validation, whether payments.send_refund rejects non-positive amounts or accepts an idempotency key, and whether the SQLite build in scope supports SELECT ... FOR UPDATE or a CHECK constraint (a conditional UPDATE with rowcount is the portable choice either way). The concurrency and failure-injection tests listed per recommendation are the validation gate before shipping.",
+    "complete": false,
+    "recommendations": [
+      {
+        "category": "security",
+        "confidence": "high",
+        "decision": "propose",
+        "description": "Three reviewers identify the same f-string interpolation on line 8; the placeholder fix is local, adds no dependencies, and closes the only directly exploitable input path.",
+        "evidence": [
+          {
+            "end_line": 8,
+            "path": "src/refunds.py",
+            "quote": "cur = DB.execute(f\"SELECT id, total, refunded FROM orders WHERE id = '{order_id}'\")",
+            "start_line": 8,
+            "verification_status": "exact"
+          }
+        ],
+        "evidence_status": "verified",
+        "finding_id": "practical-1",
+        "rationale": "Three reviewers identify the same f-string interpolation on line 8; the placeholder fix is local, adds no dependencies, and closes the only directly exploitable input path.",
+        "recommended_action": "propose",
+        "risks": [
+          "Crafted order_id returns other orders' totals and refunded balances",
+          "Injected SQL could alter the refunded column or reach other tables on the shared connection"
+        ],
+        "role": "practical",
+        "severity": "critical",
+        "status": "unresolved",
+        "title": "Parameterise the order lookup to remove SQL injection",
+        "validation": [
+          "Replace line 8 with DB.execute and a '?' placeholder bound to a tuple, and grep the file for any other interpolated query",
+          "Unit test: get_order with \"1' OR '1'='1\" returns only the intended row or none",
+          "Integration test: an injected order_id cannot read or alter another order's refunded value"
+        ]
+      },
+      {
+        "category": "security",
+        "confidence": "high",
+        "decision": "propose",
+        "description": "Lines 17-20 enforce only an upper bound, so a non-positive amount bypasses the guard, reaches the payment adapter, and then decrements refunded.",
+        "evidence": [
+          {
+            "end_line": 20,
+            "path": "src/refunds.py",
+            "quote": "if refunded + amount > total:\n        return {\"ok\": False, \"error\": \"refund exceeds order total\"}\n    payments.send_refund(order_id, amount)\n    DB.execute(\"UPDATE orders SET refunded = refunded + ? WHERE id = ?\", (amount, order_id))",
+            "start_line": 17,
+            "verification_status": "exact"
+          }
+        ],
+        "evidence_status": "verified",
+        "finding_id": "practical-2",
+        "rationale": "Lines 17-20 enforce only an upper bound, so a non-positive amount bypasses the guard, reaches the payment adapter, and then decrements refunded.",
+        "recommended_action": "propose",
+        "risks": [
+          "Negative amount moves money the wrong way and understates refunds",
+          "Zero amount triggers a payout with no business intent",
+          "Non-numeric amount causes type errors or surprising adapter behaviour"
+        ],
+        "role": "practical",
+        "severity": "high",
+        "status": "unresolved",
+        "title": "Reject zero, negative and non-numeric refund amounts before paying",
+        "validation": [
+          "Unit test: refund(amount=-5) returns an error and payments.send_refund is never called",
+          "Unit test: refund(amount=0) is rejected without touching the database",
+          "Confirm the adapter contract for non-positive amounts, or enforce in the handler regardless"
+        ]
+      },
+      {
+        "category": "correctness",
+        "confidence": "high",
+        "decision": "propose",
+        "description": "Lines 4 and 17-21 split the check from the write with no lock; SQLite's write lock stops torn writes but not two requests each passing the pre-check.",
+        "evidence": [
+          {
+            "end_line": 4,
+            "path": "src/refunds.py",
+            "quote": "DB = sqlite3.connect(\"shop.db\", check_same_thread=False)",
+            "start_line": 4,
+            "verification_status": "exact"
+          },
+          {
+            "end_line": 21,
+            "path": "src/refunds.py",
+            "quote": "payments.send_refund(order_id, amount)\n    DB.execute(\"UPDATE orders SET refunded = refunded + ? WHERE id = ?\", (amount, order_id))\n    DB.commit()",
+            "start_line": 19,
+            "verification_status": "exact"
+          }
+        ],
+        "evidence_status": "verified",
+        "finding_id": "practical-3",
+        "rationale": "Lines 4 and 17-21 split the check from the write with no lock; SQLite's write lock stops torn writes but not two requests each passing the pre-check.",
+        "recommended_action": "propose",
+        "risks": [
+          "Two concurrent refunds both pass the check and exceed the order total",
+          "Shared check_same_thread=False connection widens cross-thread interleaving"
+        ],
+        "role": "practical",
+        "severity": "high",
+        "status": "unresolved",
+        "title": "Make the balance guard part of the UPDATE and hold it in one transaction",
+        "validation": [
+          "Concurrency test: two parallel refunds summing above the remaining total must not both succeed",
+          "Rewrite to UPDATE ... WHERE id = ? AND refunded + ? <= total and assert rowcount 0 aborts before payout",
+          "Confirm whether the SQLite build supports SELECT ... FOR UPDATE or a CHECK constraint; otherwise keep the conditional UPDATE"
+        ]
+      },
+      {
+        "category": "correctness",
+        "confidence": "medium",
+        "decision": "verify_first",
+        "description": "The analyst reframes the risk as unreconciled external state rather than DB corruption, which the text supports since the pause in the flow is a network boundary.",
+        "evidence": [
+          {
+            "end_line": 21,
+            "path": "src/refunds.py",
+            "quote": "payments.send_refund(order_id, amount)\n    DB.execute(\"UPDATE orders SET refunded = refunded + ? WHERE id = ?\", (amount, order_id))\n    DB.commit()",
+            "start_line": 19,
+            "verification_status": "exact"
+          },
+          {
+            "end_line": 18,
+            "path": "src/refunds.py",
+            "quote": "if refunded + amount > total:\n        return {\"ok\": False, \"error\": \"refund exceeds order total\"}",
+            "start_line": 17,
+            "verification_status": "exact"
+          }
+        ],
+        "evidence_status": "verified",
+        "finding_id": "analyst-2",
+        "rationale": "The analyst reframes the risk as unreconciled external state rather than DB corruption, which the text supports since the pause in the flow is a network boundary.",
+        "recommended_action": "verify_first",
+        "risks": [
+          "Payout succeeds but DB.commit fails, leaving money sent and unrecorded",
+          "Retry after a lost response issues a second send_refund",
+          "No compensating reversal exists for an orphaned payout"
+        ],
+        "role": "analyst",
+        "severity": "high",
+        "status": "needs_confirmation",
+        "title": "Add an idempotency key and a recovery path for payout-versus-commit failure",
+        "validation": [
+          "Failure-injection test: force DB.commit to fail after payments.send_refund and assert no unrecorded payout remains",
+          "Replay the same refund request and assert only one payout is issued",
+          "Confirm whether the payments adapter accepts an idempotency key; if not, add one or a reversal path"
+        ]
+      },
+      {
+        "category": "correctness",
+        "confidence": "medium",
+        "decision": "reject",
+        "description": "The failure it cites is real, but the proposed fix does not hold: a SQLite transaction cannot make an external payment call atomic and would hold locks across the network.",
+        "evidence": [
+          {
+            "end_line": 4,
+            "path": "src/refunds.py",
+            "quote": "DB = sqlite3.connect(\"shop.db\", check_same_thread=False)",
+            "start_line": 4,
+            "verification_status": "exact"
+          },
+          {
+            "end_line": 21,
+            "path": "src/refunds.py",
+            "quote": "if refunded + amount > total:\n    return {\"ok\": False, \"error\": \"refund exceeds order total\"}\npayments.send_refund(order_id, amount)\nDB.execute(\"UPDATE orders SET refunded = refunded + ? WHERE id = ?\", (amount, order_id))\nDB.commit()",
+            "start_line": 17,
+            "verification_status": "approximate"
+          }
+        ],
+        "evidence_status": "partial",
+        "finding_id": "critic-3",
+        "rationale": "The failure it cites is real, but the proposed fix does not hold: a SQLite transaction cannot make an external payment call atomic and would hold locks across the network.",
+        "recommended_action": "reject",
+        "risks": [
+          "False confidence from an apparent transaction while the payout stays unrollbackable",
+          "DB locks held across the payment call degrade throughput under concurrency"
+        ],
+        "role": "critic",
+        "severity": "high",
+        "status": "rejected",
+        "title": "Reject wrapping the external payout inside a database transaction",
+        "validation": [
+          "Do not implement the single-transaction proposal; fold the failure case into the practical-3 and analyst-2 tests",
+          "Re-check whether the adapter exposes its own idempotency or reversal primitive"
+        ]
+      }
+    ],
+    "summary": "Not safe to ship: parameterisation, amount sign validation, and an atomic bounded update plus idempotent payout are all required; SQLite's write lock narrows but does not eliminate the over-refund and double-pay risk.",
+    "unresolved": [
+      "Whether order_id and amount reach this handler from unvalidated HTTP input, which sets the real exploitability of the injection and sign bugs.",
+      "Whether payments.send_refund rejects non-positive amounts and accepts an idempotency key, which decides how much the handler must enforce itself.",
+      "Whether the SQLite build in scope supports SELECT ... FOR UPDATE or CHECK (refunded <= total), which picks the cheapest atomicity fix.",
+      "No code was executed or fetched; the concurrency and failure-injection tests are proposed, not results."
+    ]
+  },
+  "disagreements": [
+    {
+      "chosen": "Follow analyst-2 and practical-3: conditional bounded UPDATE in one transaction, with idempotent payout outside it.",
+      "positions": "critic-3 proposes one transaction wrapping payment and update; analyst-2 and practical-3 say the network boundary needs idempotency plus intent-then-pay.",
+      "settle": "Failure-injection test on commit after send_refund plus confirmation of the adapter's idempotency support.",
+      "topic": "How to make payout and record consistent"
+    },
+    {
+      "chosen": "Retain the over-refund risk: the lock stops torn writes, not a check performed before the write.",
+      "positions": "The devil's advocate says SQLite serialises writes so the race is overstated; practical-3 and the critic say two requests still each pass the pre-check.",
+      "settle": "A two-thread test sending refunds that together exceed the remaining total.",
+      "topic": "Whether SQLite's write lock removes the concurrency risk"
+    }
+  ],
+  "explainer": {
+    "errors": [],
+    "example": "Example: A user requests a refund of amount 0 or -$20; the handler passes it to the payment adapter because only an upper-bound check exists, the adapter processes the payment, and the database records a refund that exceeds what was paid, costing the business money. Similarly, a crafted order_id like 101; DROP TABLE could exploit the SQL injection to alter the database.",
+    "next_step": "Apply the placeholder fix and amount validation in a test branch, then run a race‑test with two simultaneous refund requests to confirm the balance guard works.",
+    "plain_answer": "This is a draft: the refund handler should not ship because three bugs let money leak or get double-paid. The order lookup builds a SQL query by plugging in the order ID directly, which is called SQL injection; it could let someone read or change rows they shouldn't. The code only checks that the refund amount doesn't exceed the total, but zero or negative amounts slip through, causing over-refunding. The balance check, the external payout call, and the database update are separate steps, so two requests can each pass the check and both get paid – this is a race condition. Fixes: use placeholders in the SQL query, reject refund amounts of zero or less before any payout, and make the database update the guard with a single transaction plus an idempotency key for the payout so retries can't double-pay. Technical terms: SQL injection means inserting unexpected code into a query via user input; idempotency means repeating the same operation doesn't create extra charges."
+  },
+  "findings": [
+    {
+      "category": "security",
+      "confidence": "high",
+      "decision": "propose",
+      "description": "Three reviewers identify the same f-string interpolation on line 8; the placeholder fix is local, adds no dependencies, and closes the only directly exploitable input path.",
+      "evidence": [
+        {
+          "end_line": 8,
+          "path": "src/refunds.py",
+          "quote": "cur = DB.execute(f\"SELECT id, total, refunded FROM orders WHERE id = '{order_id}'\")",
+          "start_line": 8,
+          "verification_status": "exact"
+        }
+      ],
+      "evidence_status": "verified",
+      "finding_id": "practical-1",
+      "rationale": "Three reviewers identify the same f-string interpolation on line 8; the placeholder fix is local, adds no dependencies, and closes the only directly exploitable input path.",
+      "recommended_action": "propose",
+      "risks": [
+        "Crafted order_id returns other orders' totals and refunded balances",
+        "Injected SQL could alter the refunded column or reach other tables on the shared connection"
+      ],
+      "role": "practical",
+      "severity": "critical",
+      "status": "unresolved",
+      "title": "Parameterise the order lookup to remove SQL injection",
+      "validation": [
+        "Replace line 8 with DB.execute and a '?' placeholder bound to a tuple, and grep the file for any other interpolated query",
+        "Unit test: get_order with \"1' OR '1'='1\" returns only the intended row or none",
+        "Integration test: an injected order_id cannot read or alter another order's refunded value"
+      ]
+    },
+    {
+      "category": "security",
+      "confidence": "high",
+      "decision": "propose",
+      "description": "Lines 17-20 enforce only an upper bound, so a non-positive amount bypasses the guard, reaches the payment adapter, and then decrements refunded.",
+      "evidence": [
+        {
+          "end_line": 20,
+          "path": "src/refunds.py",
+          "quote": "if refunded + amount > total:\n        return {\"ok\": False, \"error\": \"refund exceeds order total\"}\n    payments.send_refund(order_id, amount)\n    DB.execute(\"UPDATE orders SET refunded = refunded + ? WHERE id = ?\", (amount, order_id))",
+          "start_line": 17,
+          "verification_status": "exact"
+        }
+      ],
+      "evidence_status": "verified",
+      "finding_id": "practical-2",
+      "rationale": "Lines 17-20 enforce only an upper bound, so a non-positive amount bypasses the guard, reaches the payment adapter, and then decrements refunded.",
+      "recommended_action": "propose",
+      "risks": [
+        "Negative amount moves money the wrong way and understates refunds",
+        "Zero amount triggers a payout with no business intent",
+        "Non-numeric amount causes type errors or surprising adapter behaviour"
+      ],
+      "role": "practical",
+      "severity": "high",
+      "status": "unresolved",
+      "title": "Reject zero, negative and non-numeric refund amounts before paying",
+      "validation": [
+        "Unit test: refund(amount=-5) returns an error and payments.send_refund is never called",
+        "Unit test: refund(amount=0) is rejected without touching the database",
+        "Confirm the adapter contract for non-positive amounts, or enforce in the handler regardless"
+      ]
+    },
+    {
+      "category": "correctness",
+      "confidence": "high",
+      "decision": "propose",
+      "description": "Lines 4 and 17-21 split the check from the write with no lock; SQLite's write lock stops torn writes but not two requests each passing the pre-check.",
+      "evidence": [
+        {
+          "end_line": 4,
+          "path": "src/refunds.py",
+          "quote": "DB = sqlite3.connect(\"shop.db\", check_same_thread=False)",
+          "start_line": 4,
+          "verification_status": "exact"
+        },
+        {
+          "end_line": 21,
+          "path": "src/refunds.py",
+          "quote": "payments.send_refund(order_id, amount)\n    DB.execute(\"UPDATE orders SET refunded = refunded + ? WHERE id = ?\", (amount, order_id))\n    DB.commit()",
+          "start_line": 19,
+          "verification_status": "exact"
+        }
+      ],
+      "evidence_status": "verified",
+      "finding_id": "practical-3",
+      "rationale": "Lines 4 and 17-21 split the check from the write with no lock; SQLite's write lock stops torn writes but not two requests each passing the pre-check.",
+      "recommended_action": "propose",
+      "risks": [
+        "Two concurrent refunds both pass the check and exceed the order total",
+        "Shared check_same_thread=False connection widens cross-thread interleaving"
+      ],
+      "role": "practical",
+      "severity": "high",
+      "status": "unresolved",
+      "title": "Make the balance guard part of the UPDATE and hold it in one transaction",
+      "validation": [
+        "Concurrency test: two parallel refunds summing above the remaining total must not both succeed",
+        "Rewrite to UPDATE ... WHERE id = ? AND refunded + ? <= total and assert rowcount 0 aborts before payout",
+        "Confirm whether the SQLite build supports SELECT ... FOR UPDATE or a CHECK constraint; otherwise keep the conditional UPDATE"
+      ]
+    },
+    {
+      "category": "correctness",
+      "confidence": "medium",
+      "decision": "verify_first",
+      "description": "The analyst reframes the risk as unreconciled external state rather than DB corruption, which the text supports since the pause in the flow is a network boundary.",
+      "evidence": [
+        {
+          "end_line": 21,
+          "path": "src/refunds.py",
+          "quote": "payments.send_refund(order_id, amount)\n    DB.execute(\"UPDATE orders SET refunded = refunded + ? WHERE id = ?\", (amount, order_id))\n    DB.commit()",
+          "start_line": 19,
+          "verification_status": "exact"
+        },
+        {
+          "end_line": 18,
+          "path": "src/refunds.py",
+          "quote": "if refunded + amount > total:\n        return {\"ok\": False, \"error\": \"refund exceeds order total\"}",
+          "start_line": 17,
+          "verification_status": "exact"
+        }
+      ],
+      "evidence_status": "verified",
+      "finding_id": "analyst-2",
+      "rationale": "The analyst reframes the risk as unreconciled external state rather than DB corruption, which the text supports since the pause in the flow is a network boundary.",
+      "recommended_action": "verify_first",
+      "risks": [
+        "Payout succeeds but DB.commit fails, leaving money sent and unrecorded",
+        "Retry after a lost response issues a second send_refund",
+        "No compensating reversal exists for an orphaned payout"
+      ],
+      "role": "analyst",
+      "severity": "high",
+      "status": "needs_confirmation",
+      "title": "Add an idempotency key and a recovery path for payout-versus-commit failure",
+      "validation": [
+        "Failure-injection test: force DB.commit to fail after payments.send_refund and assert no unrecorded payout remains",
+        "Replay the same refund request and assert only one payout is issued",
+        "Confirm whether the payments adapter accepts an idempotency key; if not, add one or a reversal path"
+      ]
+    },
+    {
+      "category": "correctness",
+      "confidence": "medium",
+      "decision": "reject",
+      "description": "The failure it cites is real, but the proposed fix does not hold: a SQLite transaction cannot make an external payment call atomic and would hold locks across the network.",
+      "evidence": [
+        {
+          "end_line": 4,
+          "path": "src/refunds.py",
+          "quote": "DB = sqlite3.connect(\"shop.db\", check_same_thread=False)",
+          "start_line": 4,
+          "verification_status": "exact"
+        },
+        {
+          "end_line": 21,
+          "path": "src/refunds.py",
+          "quote": "if refunded + amount > total:\n    return {\"ok\": False, \"error\": \"refund exceeds order total\"}\npayments.send_refund(order_id, amount)\nDB.execute(\"UPDATE orders SET refunded = refunded + ? WHERE id = ?\", (amount, order_id))\nDB.commit()",
+          "start_line": 17,
+          "verification_status": "approximate"
+        }
+      ],
+      "evidence_status": "partial",
+      "finding_id": "critic-3",
+      "rationale": "The failure it cites is real, but the proposed fix does not hold: a SQLite transaction cannot make an external payment call atomic and would hold locks across the network.",
+      "recommended_action": "reject",
+      "risks": [
+        "False confidence from an apparent transaction while the payout stays unrollbackable",
+        "DB locks held across the payment call degrade throughput under concurrency"
+      ],
+      "role": "critic",
+      "severity": "high",
+      "status": "rejected",
+      "title": "Reject wrapping the external payout inside a database transaction",
+      "validation": [
+        "Do not implement the single-transaction proposal; fold the failure case into the practical-3 and analyst-2 tests",
+        "Re-check whether the adapter exposes its own idempotency or reversal primitive"
+      ]
+    }
+  ],
+  "finished_at": "2026-12-29T08:20:13+00:00",
+  "follow_ups": [],
+  "intake": null,
+  "models": {
+    "analyst": "groq/qwen/qwen3.8-27b",
+    "coordinator": "deepseek/deepseek-chat",
+    "critic": "groq/openai/gpt-oss-120b",
+    "practical": "openrouter/nvidia/nemotron-3.5-super-vl:free"
+  },
+  "reasoning": {
+    "level": "medium",
+    "reason": "",
+    "recommended": null,
+    "source": "fixed"
+  },
+  "run_id": "3387ef84-4194-400e-9197-9195d25953b2",
+  "schema_version": "ai-council-report-v1",
+  "snapshot_sha256": "dd7afcc52a696b16326900852e44c97ed7cb4fddd9f67b33ba27ce106dd9c361",
+  "started_at": "2026-12-29T08:14:22+00:00",
+  "status": "iteration_limit",
+  "task": "Is this refund handler safe to ship? Look for security and money-handling bugs.",
+  "usage": {
+    "by_kind": {
+      "council": {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 6400,
+        "calls_done": 8,
+        "calls_incomplete": 0,
+        "calls_total": 8,
+        "cost_availability": "unavailable",
+        "estimated_cost_usd": null,
+        "input_tokens": 36834,
+        "is_estimate": true,
+        "latency_availability": "complete",
+        "models": [
+          "deepseek/deepseek-chat",
+          "groq/openai/gpt-oss-120b",
+          "groq/qwen/qwen3.8-27b",
+          "openrouter/nvidia/nemotron-3.5-super-vl:free"
+        ],
+        "output_tokens": 29580,
+        "subscription_calls": 0,
+        "total_duration_ms": 359983,
+        "total_tokens": 66414,
+        "usage_availability": "complete"
+      },
+      "helper": {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 0,
+        "calls_done": 2,
+        "calls_incomplete": 0,
+        "calls_total": 2,
+        "cost_availability": "unavailable",
+        "estimated_cost_usd": null,
+        "input_tokens": 3501,
+        "is_estimate": true,
+        "latency_availability": "complete",
+        "models": [
+          "google/gemini-3.5-flash-lite",
+          "openrouter/nvidia/nemotron-3.5-lightning:free"
+        ],
+        "output_tokens": 5225,
+        "subscription_calls": 0,
+        "total_duration_ms": 77142,
+        "total_tokens": 8726,
+        "usage_availability": "complete"
+      },
+      "preflight": {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 0,
+        "calls_done": 1,
+        "calls_incomplete": 0,
+        "calls_total": 1,
+        "cost_availability": "unavailable",
+        "estimated_cost_usd": null,
+        "input_tokens": 170,
+        "is_estimate": true,
+        "latency_availability": "complete",
+        "models": [
+          "deepseek/deepseek-chat"
+        ],
+        "output_tokens": 5,
+        "subscription_calls": 0,
+        "total_duration_ms": 1189,
+        "total_tokens": 175,
+        "usage_availability": "complete"
+      }
+    },
+    "by_role": {
+      "advocate": {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "calls_done": 1,
+        "calls_incomplete": 0,
+        "calls_total": 1,
+        "cost_availability": "unavailable",
+        "estimated_cost_usd": null,
+        "input_tokens": 1712,
+        "is_estimate": true,
+        "latency_availability": "complete",
+        "models": [
+          "google/gemini-3.5-flash-lite"
+        ],
+        "output_tokens": 132,
+        "subscription_calls": 0,
+        "total_duration_ms": 1997,
+        "total_tokens": 1844,
+        "usage_availability": "complete"
+      },
+      "analyst": {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "calls_done": 2,
+        "calls_incomplete": 0,
+        "calls_total": 2,
+        "cost_availability": "unavailable",
+        "estimated_cost_usd": null,
+        "input_tokens": 6640,
+        "is_estimate": true,
+        "latency_availability": "complete",
+        "models": [
+          "groq/qwen/qwen3.8-27b"
+        ],
+        "output_tokens": 2608,
+        "subscription_calls": 0,
+        "total_duration_ms": 6140,
+        "total_tokens": 9248,
+        "usage_availability": "complete"
+      },
+      "coordinator": {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 6400,
+        "calls_done": 3,
+        "calls_incomplete": 0,
+        "calls_total": 3,
+        "cost_availability": "unavailable",
+        "estimated_cost_usd": null,
+        "input_tokens": 17325,
+        "is_estimate": true,
+        "latency_availability": "complete",
+        "models": [
+          "deepseek/deepseek-chat"
+        ],
+        "output_tokens": 4583,
+        "subscription_calls": 0,
+        "total_duration_ms": 25745,
+        "total_tokens": 21908,
+        "usage_availability": "complete"
+      },
+      "critic": {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "calls_done": 2,
+        "calls_incomplete": 0,
+        "calls_total": 2,
+        "cost_availability": "unavailable",
+        "estimated_cost_usd": null,
+        "input_tokens": 6408,
+        "is_estimate": true,
+        "latency_availability": "complete",
+        "models": [
+          "groq/openai/gpt-oss-120b"
+        ],
+        "output_tokens": 4045,
+        "subscription_calls": 0,
+        "total_duration_ms": 6664,
+        "total_tokens": 10453,
+        "usage_availability": "complete"
+      },
+      "explainer": {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 0,
+        "calls_done": 1,
+        "calls_incomplete": 0,
+        "calls_total": 1,
+        "cost_availability": "unavailable",
+        "estimated_cost_usd": null,
+        "input_tokens": 1789,
+        "is_estimate": true,
+        "latency_availability": "complete",
+        "models": [
+          "openrouter/nvidia/nemotron-3.5-lightning:free"
+        ],
+        "output_tokens": 5093,
+        "subscription_calls": 0,
+        "total_duration_ms": 75145,
+        "total_tokens": 6882,
+        "usage_availability": "complete"
+      },
+      "practical": {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 0,
+        "calls_done": 2,
+        "calls_incomplete": 0,
+        "calls_total": 2,
+        "cost_availability": "unavailable",
+        "estimated_cost_usd": null,
+        "input_tokens": 6631,
+        "is_estimate": true,
+        "latency_availability": "complete",
+        "models": [
+          "openrouter/nvidia/nemotron-3.5-super-vl:free"
+        ],
+        "output_tokens": 18349,
+        "subscription_calls": 0,
+        "total_duration_ms": 322623,
+        "total_tokens": 24980,
+        "usage_availability": "complete"
+      }
+    },
+    "is_estimate": true,
+    "operations": [
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 0,
+        "cost_status": "unavailable",
+        "duration_ms": 1189,
+        "estimated_cost_usd": null,
+        "input_tokens": 170,
+        "is_estimate": true,
+        "kind": "preflight",
+        "latency_status": "available",
+        "model": "deepseek/deepseek-chat",
+        "name": "brief",
+        "output_tokens": 5,
+        "role": "coordinator",
+        "status": "done",
+        "total_tokens": 175,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cost_status": "unavailable",
+        "duration_ms": 2371,
+        "estimated_cost_usd": null,
+        "input_tokens": 988,
+        "is_estimate": true,
+        "kind": "council",
+        "latency_status": "available",
+        "model": "groq/qwen/qwen3.8-27b",
+        "name": "iteration-1-analyst",
+        "output_tokens": 1026,
+        "role": "analyst",
+        "status": "done",
+        "total_tokens": 2014,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cost_status": "unavailable",
+        "duration_ms": 2396,
+        "estimated_cost_usd": null,
+        "input_tokens": 985,
+        "is_estimate": true,
+        "kind": "council",
+        "latency_status": "available",
+        "model": "groq/openai/gpt-oss-120b",
+        "name": "iteration-1-critic",
+        "output_tokens": 1460,
+        "role": "critic",
+        "status": "done",
+        "total_tokens": 2445,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 0,
+        "cost_status": "unavailable",
+        "duration_ms": 103045,
+        "estimated_cost_usd": null,
+        "input_tokens": 1013,
+        "is_estimate": true,
+        "kind": "council",
+        "latency_status": "available",
+        "model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
+        "name": "iteration-1-practical",
+        "output_tokens": 6721,
+        "role": "practical",
+        "status": "done",
+        "total_tokens": 7734,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 128,
+        "cost_status": "unavailable",
+        "duration_ms": 11712,
+        "estimated_cost_usd": null,
+        "input_tokens": 4324,
+        "is_estimate": true,
+        "kind": "council",
+        "latency_status": "available",
+        "model": "deepseek/deepseek-chat",
+        "name": "iteration-1-coordinator",
+        "output_tokens": 2027,
+        "role": "coordinator",
+        "status": "done",
+        "total_tokens": 6351,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cost_status": "unavailable",
+        "duration_ms": 1997,
+        "estimated_cost_usd": null,
+        "input_tokens": 1712,
+        "is_estimate": true,
+        "kind": "helper",
+        "latency_status": "available",
+        "model": "google/gemini-3.5-flash-lite",
+        "name": "advocate",
+        "output_tokens": 132,
+        "role": "advocate",
+        "status": "done",
+        "total_tokens": 1844,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cost_status": "unavailable",
+        "duration_ms": 3769,
+        "estimated_cost_usd": null,
+        "input_tokens": 5652,
+        "is_estimate": true,
+        "kind": "council",
+        "latency_status": "available",
+        "model": "groq/qwen/qwen3.8-27b",
+        "name": "iteration-2-analyst",
+        "output_tokens": 1582,
+        "role": "analyst",
+        "status": "done",
+        "total_tokens": 7234,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cost_status": "unavailable",
+        "duration_ms": 4268,
+        "estimated_cost_usd": null,
+        "input_tokens": 5423,
+        "is_estimate": true,
+        "kind": "council",
+        "latency_status": "available",
+        "model": "groq/openai/gpt-oss-120b",
+        "name": "iteration-2-critic",
+        "output_tokens": 2585,
+        "role": "critic",
+        "status": "done",
+        "total_tokens": 8008,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 0,
+        "cost_status": "unavailable",
+        "duration_ms": 219578,
+        "estimated_cost_usd": null,
+        "input_tokens": 5618,
+        "is_estimate": true,
+        "kind": "council",
+        "latency_status": "available",
+        "model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
+        "name": "iteration-2-practical",
+        "output_tokens": 11628,
+        "role": "practical",
+        "status": "done",
+        "total_tokens": 17246,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 6272,
+        "cost_status": "unavailable",
+        "duration_ms": 12844,
+        "estimated_cost_usd": null,
+        "input_tokens": 12831,
+        "is_estimate": true,
+        "kind": "council",
+        "latency_status": "available",
+        "model": "deepseek/deepseek-chat",
+        "name": "iteration-2-coordinator",
+        "output_tokens": 2551,
+        "role": "coordinator",
+        "status": "done",
+        "total_tokens": 15382,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 0,
+        "cost_status": "unavailable",
+        "duration_ms": 75145,
+        "estimated_cost_usd": null,
+        "input_tokens": 1789,
+        "is_estimate": true,
+        "kind": "helper",
+        "latency_status": "available",
+        "model": "openrouter/nvidia/nemotron-3.5-lightning:free",
+        "name": "explainer",
+        "output_tokens": 5093,
+        "role": "explainer",
+        "status": "done",
+        "total_tokens": 6882,
+        "usage_status": "available"
+      }
+    ],
+    "pricing_source": "built-in default estimate (USD per 1M tokens); verify against provider billing",
+    "run_id": "3387ef84-4194-400e-9197-9195d25953b2",
+    "status": "iteration_limit",
+    "totals": {
+      "cache_creation_input_tokens": null,
+      "cache_read_input_tokens": 6400,
+      "calls_done": 11,
+      "calls_incomplete": 0,
+      "calls_total": 11,
+      "cost_availability": "unavailable",
+      "diagnostic_turns": 0,
+      "estimated_cost_usd": null,
+      "incomplete_operations": [],
+      "input_tokens": 40505,
+      "is_estimate": true,
+      "latency_availability": "complete",
+      "output_tokens": 34810,
+      "recovery_attempts": 0,
+      "subscription_calls": 0,
+      "total_duration_ms": 438314,
+      "total_tokens": 75315,
+      "usage_availability": "complete"
+    }
+  },
+  "verification": {
+    "disagreement_errors": [],
+    "errors": [
+      "critic: findings[1]: Evidence quote is not an exact substring of the cited lines",
+      "critic: findings[2]: Evidence quote is not an exact substring of the cited lines",
+      "recommendations[4]: Evidence quote is not an exact substring of the cited lines",
+      "Coordinator evidence must come from the selected specialist finding"
+    ],
+    "passed": false,
+    "qualification_notes": []
+  }
+}

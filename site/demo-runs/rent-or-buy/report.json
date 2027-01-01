@@ -1,0 +1,821 @@
+{
+  "advocate": {
+    "errors": [],
+    "objections": [
+      {
+        "id": "objection-1",
+        "if_right": "The answer should not reject buying immediately due to an assumed 20% down payment threshold, but should instead direct the user to check whether lower down payment options are viable with their $90,000.",
+        "objection": "The draft assumes a 20% down payment ($130,000) is mandatory and therefore concludes the $90,000 saved is insufficient. However, with stable income, no debt, and a purchase price of $650,000, the user could potentially qualify for a 10% or 15% down payment loan program, leaving enough cash for closing and reserves.",
+        "response": "Accepted: the draft no longer requires 20% down; it now gates on Loan Estimates for 10% and 15% down programs and only then on whether closing costs and a reserve still fit the $90,000.",
+        "verdict": "accepted"
+      }
+    ]
+  },
+  "blocked_reason": null,
+  "citations": {
+    "findings": {
+      "analyst-1": [],
+      "analyst-1\",       \"title\": \"Transaction costs and negative leverage likely erode financial advantage": [],
+      "analyst-2": [],
+      "critic-1": [],
+      "critic-2": [],
+      "critic-3": [],
+      "practical-1": [],
+      "practical-2": [],
+      "practical-3": []
+    },
+    "recommendations": [
+      [],
+      [],
+      [],
+      [],
+      [],
+      []
+    ],
+    "summary": {
+      "approximate": 0,
+      "exact": 0,
+      "invalid": 0,
+      "missing": 0,
+      "stale": 0,
+      "total": 0
+    },
+    "verified_against_snapshot": true
+  },
+  "configuration": {
+    "context_files": [],
+    "helpers": {
+      "advocate": {
+        "model": "google/gemini-3.5-flash-lite"
+      },
+      "explainer": {
+        "model": "openrouter/nvidia/nemotron-3.5-lightning:free"
+      }
+    },
+    "mode": "general",
+    "models": {
+      "analyst": "groq/qwen/qwen3.8-27b",
+      "coordinator": "deepseek/deepseek-chat",
+      "critic": "groq/openai/gpt-oss-120b",
+      "practical": "openrouter/nvidia/nemotron-3.5-super-vl:free"
+    },
+    "reasoning": "medium",
+    "transport": "api"
+  },
+  "consensus": {
+    "answer": "Recommendation: do not commit to buying now, but do not rule it out either. Take one concrete step first: get pre-approved and obtain a lender Loan Estimate for 10% and 15% down scenarios on the $650,000 unit, which will state the exact down payment, closing costs, PMI, rate and cash-to-close. A 20% down payment ($130,000) is not the only path, but $90,000 is still thin: at 10% down ($65,000) the remaining $25,000 has to absorb closing costs (roughly 2-5% of price, about $13,000-$32,500) and a 3-6 month emergency reserve, so the loan estimate decides whether buying is even fundable. If it is fundable, run a 3- and 5-year owning-versus-renting-and-investing model: purchase and sale transaction costs total roughly $45,000-$70,000 on this price, ownership costs (PITI plus roughly 1% annual maintenance) likely run well above the $2,800 rent, and the property would need appreciation of roughly 4-5% per year to break even in a short hold, which is not something the supplied text can establish. Because you are unsure of staying past five years, the default while those numbers are unknown is to keep renting and investing the $90,000, which preserves liquidity and flexibility. Re-open the buy decision only if the loan estimate shows a fundable cash-to-close with a reserve intact and the model shows owning ahead at your realistic move date. All figures here are reasoned from your stated numbers only; I did not fetch rates, local taxes, insurance or appreciation data.",
+    "complete": false,
+    "recommendations": [
+      {
+        "category": "cost",
+        "confidence": "high",
+        "decision": "verify_first",
+        "description": "Down payment plus closing costs plus a reserve must be shown to fit inside $90,000 by a real Loan Estimate, which is the gate for every other part of the decision.",
+        "evidence": [],
+        "evidence_status": "none",
+        "finding_id": "critic-1",
+        "rationale": "Down payment plus closing costs plus a reserve must be shown to fit inside $90,000 by a real Loan Estimate, which is the gate for every other part of the decision.",
+        "recommended_action": "verify_first",
+        "risks": [
+          "Closing costs of $13,000-$32,500 exhaust the remainder at 10% down",
+          "PMI and a higher rate raise monthly cost",
+          "Pre-approval may not be granted at this loan size"
+        ],
+        "role": "critic",
+        "severity": "critical",
+        "status": "needs_confirmation",
+        "title": "Verify financing and reserve requirement before any offer",
+        "validation": [
+          "Obtain Loan Estimates for 10% and 15% down scenarios",
+          "Confirm a 3-6 month expense reserve remains after closing"
+        ]
+      },
+      {
+        "category": "cost",
+        "confidence": "medium",
+        "decision": "verify_first",
+        "description": "Lower-down programs may be available, but the $90,000 still leaves a narrow margin after down payment, closing costs and PMI, so pre-approval is the smallest practical next step.",
+        "evidence": [],
+        "evidence_status": "none",
+        "finding_id": "practical-1",
+        "rationale": "Lower-down programs may be available, but the $90,000 still leaves a narrow margin after down payment, closing costs and PMI, so pre-approval is the smallest practical next step.",
+        "recommended_action": "verify_first",
+        "risks": [
+          "No repair or emergency buffer after purchase",
+          "Higher monthly outflow from PMI or pricing adjustments"
+        ],
+        "role": "practical",
+        "severity": "high",
+        "status": "needs_confirmation",
+        "title": "Cash-to-close is thin even with a lower down payment",
+        "validation": [
+          "Request itemized cash-to-close from the lender",
+          "Confirm post-closing liquid reserves cover 3-6 months of expenses"
+        ]
+      },
+      {
+        "category": "correctness",
+        "confidence": "medium",
+        "decision": "verify_first",
+        "description": "With roughly $50,000-$70,000 of round-trip transaction costs, buying only wins if local appreciation clears the hurdle plus the monthly ownership-over-rent gap.",
+        "evidence": [],
+        "evidence_status": "none",
+        "finding_id": "analyst-2",
+        "rationale": "With roughly $50,000-$70,000 of round-trip transaction costs, buying only wins if local appreciation clears the hurdle plus the monthly ownership-over-rent gap.",
+        "recommended_action": "verify_first",
+        "risks": [
+          "Assuming average appreciation ignores the short hold and cost drag",
+          "Opportunity cost of the cash used at closing is omitted"
+        ],
+        "role": "analyst",
+        "severity": "critical",
+        "status": "needs_confirmation",
+        "title": "Break-even appreciation must be solved before committing",
+        "validation": [
+          "Solve for the annual appreciation rate that makes buy equal rent at year 3 and year 5",
+          "State the portfolio return assumption used for the rent-and-invest case"
+        ]
+      },
+      {
+        "category": "cost",
+        "confidence": "medium",
+        "decision": "propose",
+        "description": "Purchase and sale costs of roughly $45,000-$70,000 dominate short holds, so an uncertain sub-five-year stay argues for keeping renting and investing by default.",
+        "evidence": [],
+        "evidence_status": "none",
+        "finding_id": "practical-2",
+        "rationale": "Purchase and sale costs of roughly $45,000-$70,000 dominate short holds, so an uncertain sub-five-year stay argues for keeping renting and investing by default.",
+        "recommended_action": "propose",
+        "risks": [
+          "Selling before break-even in a flat market locks in a loss",
+          "Owning reduces ability to relocate quickly"
+        ],
+        "role": "practical",
+        "severity": "high",
+        "status": "unresolved",
+        "title": "A possible stay under five years makes break-even uncertain",
+        "validation": [
+          "Model owning versus renting-and-investing over exactly 3 and 5 years",
+          "Compare the break-even horizon to the maximum likely stay"
+        ]
+      },
+      {
+        "category": "cost",
+        "confidence": "medium",
+        "decision": "propose",
+        "description": "Principal and interest on roughly $585,000 plus taxes, insurance, PMI and about 1% maintenance is likely well above current rent, cutting the surplus available to invest.",
+        "evidence": [],
+        "evidence_status": "none",
+        "finding_id": "critic-3",
+        "rationale": "Principal and interest on roughly $585,000 plus taxes, insurance, PMI and about 1% maintenance is likely well above current rent, cutting the surplus available to invest.",
+        "recommended_action": "propose",
+        "risks": [
+          "Lower savings rate over the next three years",
+          "Unexpected repairs or special assessments"
+        ],
+        "role": "critic",
+        "severity": "medium",
+        "status": "unresolved",
+        "title": "Monthly ownership cash flow likely exceeds $2,800 rent",
+        "validation": [
+          "Obtain itemized PITI plus maintenance from the Loan Estimate",
+          "Model investing the monthly rent-versus-ownership difference over three years"
+        ]
+      },
+      {
+        "category": "correctness",
+        "confidence": "low",
+        "decision": "verify_first",
+        "description": "A 5-7 year break-even rule of thumb is not a derived result here, so the user needs an explicit appreciation assumption over 3 and 5 years to judge the buy case.",
+        "evidence": [],
+        "evidence_status": "none",
+        "finding_id": "critic-2",
+        "rationale": "A 5-7 year break-even rule of thumb is not a derived result here, so the user needs an explicit appreciation assumption over 3 and 5 years to judge the buy case.",
+        "recommended_action": "verify_first",
+        "risks": [
+          "Optimistic appreciation assumptions flatter buying",
+          "Market downturn magnifies short-hold loss"
+        ],
+        "role": "critic",
+        "severity": "high",
+        "status": "needs_confirmation",
+        "title": "Appreciation assumption drives the five-year break-even",
+        "validation": [
+          "Run 4%, 5% and 6% annual appreciation scenarios over 3 and 5 years",
+          "Compare net equity to the invested-down-payment scenario"
+        ]
+      }
+    ],
+    "summary": "Revised for iteration 2: I no longer treat 20% down as mandatory, so the answer now gates on a lender Loan Estimate for 10-15% down programs plus closing costs and reserves, then on a 3- and 5-year break-even model, and only then on a buy decision.",
+    "unresolved": [
+      "Actual mortgage rate, PMI pricing, property tax and insurance for this buyer and unit are unknown.",
+      "Local appreciation and rent growth over three to five years were not supplied.",
+      "The user's probability of staying beyond five years is stated only as uncertain.",
+      "Portfolio return and tax treatment assumptions for the rent-and-invest case were not specified."
+    ]
+  },
+  "disagreements": [
+    {
+      "chosen": "Treat the purchase as unverified until a Loan Estimate shows cash-to-close plus a reserve fits within $90,000.",
+      "positions": "critic-1 and practical-1 treat the cash position as the binding gate; analyst-1 and critic-3 note lower-down programs may work but still strain liquidity.",
+      "settle": "Lender Loan Estimates for 10% and 15% down showing cash-to-close and required reserves.",
+      "topic": "Whether buying is fundable at all with $90,000 saved"
+    },
+    {
+      "chosen": "Lead with the financing gate, then the transaction-cost break-even, with appreciation solved explicitly rather than assumed.",
+      "positions": "analyst-2 and practical-2 weight transaction costs and break-even horizon; critic-2 and critic-3 weight the missing appreciation and monthly cash-flow data.",
+      "settle": "A 3- and 5-year model that solves for the required appreciation rate at stated return assumptions.",
+      "topic": "Which factor dominates the buy-versus-rent comparison"
+    }
+  ],
+  "explainer": {
+    "errors": [],
+    "example": "Example: If a lender’s Loan Estimate says you need $65,000 down, $20,000 in closing costs and a $5,000 reserve, the total is $90,000 – exactly what you have. You could then make an offer. If the estimate instead needs $95,000, you would stay renting.",
+    "next_step": "Get pre‑approved and request Loan Estimates for 10 % and 15 % down on the $650,000 apartment; the lender will tell you the exact cash‑to‑close and any reserve requirement.",
+    "plain_answer": "Draft: You currently rent a two‑bedroom flat for $2,800 a month, have $90,000 saved, earn a stable income with no debt, and are looking at a $650,000 one‑bedroom apartment. The short answer is: do not feel pressured to buy right away, but also keep the option open. A Loan Estimate is a simple document that shows exactly how much cash you’d need to close the deal, including down payment, closing costs and any mortgage insurance. If that estimate shows you can cover the cost while keeping a small emergency reserve, then you can run a quick own vs rent comparison. Because you might move in fewer than five years, the default lean is to keep renting and invest the $90,000, which gives you flexibility. Re‑consider buying only if the loan estimate is fundable and the math shows owning beats renting by your planned move date."
+  },
+  "findings": [
+    {
+      "category": "cost",
+      "confidence": "high",
+      "decision": "verify_first",
+      "description": "Down payment plus closing costs plus a reserve must be shown to fit inside $90,000 by a real Loan Estimate, which is the gate for every other part of the decision.",
+      "evidence": [],
+      "evidence_status": "none",
+      "finding_id": "critic-1",
+      "rationale": "Down payment plus closing costs plus a reserve must be shown to fit inside $90,000 by a real Loan Estimate, which is the gate for every other part of the decision.",
+      "recommended_action": "verify_first",
+      "risks": [
+        "Closing costs of $13,000-$32,500 exhaust the remainder at 10% down",
+        "PMI and a higher rate raise monthly cost",
+        "Pre-approval may not be granted at this loan size"
+      ],
+      "role": "critic",
+      "severity": "critical",
+      "status": "needs_confirmation",
+      "title": "Verify financing and reserve requirement before any offer",
+      "validation": [
+        "Obtain Loan Estimates for 10% and 15% down scenarios",
+        "Confirm a 3-6 month expense reserve remains after closing"
+      ]
+    },
+    {
+      "category": "cost",
+      "confidence": "medium",
+      "decision": "verify_first",
+      "description": "Lower-down programs may be available, but the $90,000 still leaves a narrow margin after down payment, closing costs and PMI, so pre-approval is the smallest practical next step.",
+      "evidence": [],
+      "evidence_status": "none",
+      "finding_id": "practical-1",
+      "rationale": "Lower-down programs may be available, but the $90,000 still leaves a narrow margin after down payment, closing costs and PMI, so pre-approval is the smallest practical next step.",
+      "recommended_action": "verify_first",
+      "risks": [
+        "No repair or emergency buffer after purchase",
+        "Higher monthly outflow from PMI or pricing adjustments"
+      ],
+      "role": "practical",
+      "severity": "high",
+      "status": "needs_confirmation",
+      "title": "Cash-to-close is thin even with a lower down payment",
+      "validation": [
+        "Request itemized cash-to-close from the lender",
+        "Confirm post-closing liquid reserves cover 3-6 months of expenses"
+      ]
+    },
+    {
+      "category": "correctness",
+      "confidence": "medium",
+      "decision": "verify_first",
+      "description": "With roughly $50,000-$70,000 of round-trip transaction costs, buying only wins if local appreciation clears the hurdle plus the monthly ownership-over-rent gap.",
+      "evidence": [],
+      "evidence_status": "none",
+      "finding_id": "analyst-2",
+      "rationale": "With roughly $50,000-$70,000 of round-trip transaction costs, buying only wins if local appreciation clears the hurdle plus the monthly ownership-over-rent gap.",
+      "recommended_action": "verify_first",
+      "risks": [
+        "Assuming average appreciation ignores the short hold and cost drag",
+        "Opportunity cost of the cash used at closing is omitted"
+      ],
+      "role": "analyst",
+      "severity": "critical",
+      "status": "needs_confirmation",
+      "title": "Break-even appreciation must be solved before committing",
+      "validation": [
+        "Solve for the annual appreciation rate that makes buy equal rent at year 3 and year 5",
+        "State the portfolio return assumption used for the rent-and-invest case"
+      ]
+    },
+    {
+      "category": "cost",
+      "confidence": "medium",
+      "decision": "propose",
+      "description": "Purchase and sale costs of roughly $45,000-$70,000 dominate short holds, so an uncertain sub-five-year stay argues for keeping renting and investing by default.",
+      "evidence": [],
+      "evidence_status": "none",
+      "finding_id": "practical-2",
+      "rationale": "Purchase and sale costs of roughly $45,000-$70,000 dominate short holds, so an uncertain sub-five-year stay argues for keeping renting and investing by default.",
+      "recommended_action": "propose",
+      "risks": [
+        "Selling before break-even in a flat market locks in a loss",
+        "Owning reduces ability to relocate quickly"
+      ],
+      "role": "practical",
+      "severity": "high",
+      "status": "unresolved",
+      "title": "A possible stay under five years makes break-even uncertain",
+      "validation": [
+        "Model owning versus renting-and-investing over exactly 3 and 5 years",
+        "Compare the break-even horizon to the maximum likely stay"
+      ]
+    },
+    {
+      "category": "cost",
+      "confidence": "medium",
+      "decision": "propose",
+      "description": "Principal and interest on roughly $585,000 plus taxes, insurance, PMI and about 1% maintenance is likely well above current rent, cutting the surplus available to invest.",
+      "evidence": [],
+      "evidence_status": "none",
+      "finding_id": "critic-3",
+      "rationale": "Principal and interest on roughly $585,000 plus taxes, insurance, PMI and about 1% maintenance is likely well above current rent, cutting the surplus available to invest.",
+      "recommended_action": "propose",
+      "risks": [
+        "Lower savings rate over the next three years",
+        "Unexpected repairs or special assessments"
+      ],
+      "role": "critic",
+      "severity": "medium",
+      "status": "unresolved",
+      "title": "Monthly ownership cash flow likely exceeds $2,800 rent",
+      "validation": [
+        "Obtain itemized PITI plus maintenance from the Loan Estimate",
+        "Model investing the monthly rent-versus-ownership difference over three years"
+      ]
+    },
+    {
+      "category": "correctness",
+      "confidence": "low",
+      "decision": "verify_first",
+      "description": "A 5-7 year break-even rule of thumb is not a derived result here, so the user needs an explicit appreciation assumption over 3 and 5 years to judge the buy case.",
+      "evidence": [],
+      "evidence_status": "none",
+      "finding_id": "critic-2",
+      "rationale": "A 5-7 year break-even rule of thumb is not a derived result here, so the user needs an explicit appreciation assumption over 3 and 5 years to judge the buy case.",
+      "recommended_action": "verify_first",
+      "risks": [
+        "Optimistic appreciation assumptions flatter buying",
+        "Market downturn magnifies short-hold loss"
+      ],
+      "role": "critic",
+      "severity": "high",
+      "status": "needs_confirmation",
+      "title": "Appreciation assumption drives the five-year break-even",
+      "validation": [
+        "Run 4%, 5% and 6% annual appreciation scenarios over 3 and 5 years",
+        "Compare net equity to the invested-down-payment scenario"
+      ]
+    }
+  ],
+  "finished_at": "2026-12-29T08:25:50+00:00",
+  "follow_ups": [],
+  "intake": null,
+  "models": {
+    "analyst": "groq/qwen/qwen3.8-27b",
+    "coordinator": "deepseek/deepseek-chat",
+    "critic": "groq/openai/gpt-oss-120b",
+    "practical": "openrouter/nvidia/nemotron-3.5-super-vl:free"
+  },
+  "reasoning": {
+    "level": "medium",
+    "reason": "",
+    "recommended": null,
+    "source": "fixed"
+  },
+  "run_id": "3539df78-9c72-46a0-ab31-1db5cfd6040b",
+  "schema_version": "ai-council-report-v1",
+  "snapshot_sha256": "07756f3c304f9505ad246f8686dc91de33bae3d4f5eed542c347e9778bc76999",
+  "started_at": "2026-12-29T08:22:45+00:00",
+  "status": "iteration_limit",
+  "task": "I'm 34 and rent a two-bedroom flat for $2,800 a month. I have $90,000 saved,\na stable job and no debt. A one-bedroom apartment I like costs $650,000.\n\nShould I buy it now, or keep renting and investing for three more years?\nI'm not sure I'll stay in this city for more than five years.",
+  "usage": {
+    "by_kind": {
+      "council": {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 4992,
+        "calls_done": 8,
+        "calls_incomplete": 0,
+        "calls_total": 8,
+        "cost_availability": "unavailable",
+        "estimated_cost_usd": null,
+        "input_tokens": 28120,
+        "is_estimate": true,
+        "latency_availability": "complete",
+        "models": [
+          "deepseek/deepseek-chat",
+          "groq/openai/gpt-oss-120b",
+          "groq/qwen/qwen3.8-27b",
+          "openrouter/nvidia/nemotron-3.5-super-vl:free"
+        ],
+        "output_tokens": 18840,
+        "subscription_calls": 0,
+        "total_duration_ms": 187374,
+        "total_tokens": 46960,
+        "usage_availability": "complete"
+      },
+      "helper": {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 0,
+        "calls_done": 2,
+        "calls_incomplete": 0,
+        "calls_total": 2,
+        "cost_availability": "unavailable",
+        "estimated_cost_usd": null,
+        "input_tokens": 3166,
+        "is_estimate": true,
+        "latency_availability": "complete",
+        "models": [
+          "google/gemini-3.5-flash-lite",
+          "openrouter/nvidia/nemotron-3.5-lightning:free"
+        ],
+        "output_tokens": 5165,
+        "subscription_calls": 0,
+        "total_duration_ms": 98401,
+        "total_tokens": 8331,
+        "usage_availability": "complete"
+      },
+      "preflight": {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 0,
+        "calls_done": 1,
+        "calls_incomplete": 0,
+        "calls_total": 1,
+        "cost_availability": "unavailable",
+        "estimated_cost_usd": null,
+        "input_tokens": 170,
+        "is_estimate": true,
+        "latency_availability": "complete",
+        "models": [
+          "deepseek/deepseek-chat"
+        ],
+        "output_tokens": 5,
+        "subscription_calls": 0,
+        "total_duration_ms": 6284,
+        "total_tokens": 175,
+        "usage_availability": "complete"
+      }
+    },
+    "by_role": {
+      "advocate": {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "calls_done": 1,
+        "calls_incomplete": 0,
+        "calls_total": 1,
+        "cost_availability": "unavailable",
+        "estimated_cost_usd": null,
+        "input_tokens": 1409,
+        "is_estimate": true,
+        "latency_availability": "complete",
+        "models": [
+          "google/gemini-3.5-flash-lite"
+        ],
+        "output_tokens": 148,
+        "subscription_calls": 0,
+        "total_duration_ms": 1689,
+        "total_tokens": 1557,
+        "usage_availability": "complete"
+      },
+      "analyst": {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "calls_done": 2,
+        "calls_incomplete": 0,
+        "calls_total": 2,
+        "cost_availability": "unavailable",
+        "estimated_cost_usd": null,
+        "input_tokens": 4741,
+        "is_estimate": true,
+        "latency_availability": "complete",
+        "models": [
+          "groq/qwen/qwen3.8-27b"
+        ],
+        "output_tokens": 2205,
+        "subscription_calls": 0,
+        "total_duration_ms": 4954,
+        "total_tokens": 6946,
+        "usage_availability": "complete"
+      },
+      "coordinator": {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 4992,
+        "calls_done": 3,
+        "calls_incomplete": 0,
+        "calls_total": 3,
+        "cost_availability": "unavailable",
+        "estimated_cost_usd": null,
+        "input_tokens": 13997,
+        "is_estimate": true,
+        "latency_availability": "complete",
+        "models": [
+          "deepseek/deepseek-chat"
+        ],
+        "output_tokens": 3320,
+        "subscription_calls": 0,
+        "total_duration_ms": 39883,
+        "total_tokens": 17317,
+        "usage_availability": "complete"
+      },
+      "critic": {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "calls_done": 2,
+        "calls_incomplete": 0,
+        "calls_total": 2,
+        "cost_availability": "unavailable",
+        "estimated_cost_usd": null,
+        "input_tokens": 4662,
+        "is_estimate": true,
+        "latency_availability": "complete",
+        "models": [
+          "groq/openai/gpt-oss-120b"
+        ],
+        "output_tokens": 3545,
+        "subscription_calls": 0,
+        "total_duration_ms": 5703,
+        "total_tokens": 8207,
+        "usage_availability": "complete"
+      },
+      "explainer": {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 0,
+        "calls_done": 1,
+        "calls_incomplete": 0,
+        "calls_total": 1,
+        "cost_availability": "unavailable",
+        "estimated_cost_usd": null,
+        "input_tokens": 1757,
+        "is_estimate": true,
+        "latency_availability": "complete",
+        "models": [
+          "openrouter/nvidia/nemotron-3.5-lightning:free"
+        ],
+        "output_tokens": 5017,
+        "subscription_calls": 0,
+        "total_duration_ms": 96712,
+        "total_tokens": 6774,
+        "usage_availability": "complete"
+      },
+      "practical": {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 0,
+        "calls_done": 2,
+        "calls_incomplete": 0,
+        "calls_total": 2,
+        "cost_availability": "unavailable",
+        "estimated_cost_usd": null,
+        "input_tokens": 4890,
+        "is_estimate": true,
+        "latency_availability": "complete",
+        "models": [
+          "openrouter/nvidia/nemotron-3.5-super-vl:free"
+        ],
+        "output_tokens": 9775,
+        "subscription_calls": 0,
+        "total_duration_ms": 143118,
+        "total_tokens": 14665,
+        "usage_availability": "complete"
+      }
+    },
+    "is_estimate": true,
+    "operations": [
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 0,
+        "cost_status": "unavailable",
+        "duration_ms": 6284,
+        "estimated_cost_usd": null,
+        "input_tokens": 170,
+        "is_estimate": true,
+        "kind": "preflight",
+        "latency_status": "available",
+        "model": "deepseek/deepseek-chat",
+        "name": "brief",
+        "output_tokens": 5,
+        "role": "coordinator",
+        "status": "done",
+        "total_tokens": 175,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cost_status": "unavailable",
+        "duration_ms": 1215,
+        "estimated_cost_usd": null,
+        "input_tokens": 680,
+        "is_estimate": true,
+        "kind": "council",
+        "latency_status": "available",
+        "model": "groq/qwen/qwen3.8-27b",
+        "name": "iteration-1-analyst",
+        "output_tokens": 503,
+        "role": "analyst",
+        "status": "done",
+        "total_tokens": 1183,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cost_status": "unavailable",
+        "duration_ms": 2569,
+        "estimated_cost_usd": null,
+        "input_tokens": 697,
+        "is_estimate": true,
+        "kind": "council",
+        "latency_status": "available",
+        "model": "groq/openai/gpt-oss-120b",
+        "name": "iteration-1-critic",
+        "output_tokens": 1479,
+        "role": "critic",
+        "status": "done",
+        "total_tokens": 2176,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 0,
+        "cost_status": "unavailable",
+        "duration_ms": 54711,
+        "estimated_cost_usd": null,
+        "input_tokens": 703,
+        "is_estimate": true,
+        "kind": "council",
+        "latency_status": "available",
+        "model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
+        "name": "iteration-1-practical",
+        "output_tokens": 3604,
+        "role": "practical",
+        "status": "done",
+        "total_tokens": 4307,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 128,
+        "cost_status": "unavailable",
+        "duration_ms": 22361,
+        "estimated_cost_usd": null,
+        "input_tokens": 3374,
+        "is_estimate": true,
+        "kind": "council",
+        "latency_status": "available",
+        "model": "deepseek/deepseek-chat",
+        "name": "iteration-1-coordinator",
+        "output_tokens": 1542,
+        "role": "coordinator",
+        "status": "done",
+        "total_tokens": 4916,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cost_status": "unavailable",
+        "duration_ms": 1689,
+        "estimated_cost_usd": null,
+        "input_tokens": 1409,
+        "is_estimate": true,
+        "kind": "helper",
+        "latency_status": "available",
+        "model": "google/gemini-3.5-flash-lite",
+        "name": "advocate",
+        "output_tokens": 148,
+        "role": "advocate",
+        "status": "done",
+        "total_tokens": 1557,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cost_status": "unavailable",
+        "duration_ms": 3739,
+        "estimated_cost_usd": null,
+        "input_tokens": 4061,
+        "is_estimate": true,
+        "kind": "council",
+        "latency_status": "available",
+        "model": "groq/qwen/qwen3.8-27b",
+        "name": "iteration-2-analyst",
+        "output_tokens": 1702,
+        "role": "analyst",
+        "status": "done",
+        "total_tokens": 5763,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cost_status": "unavailable",
+        "duration_ms": 3134,
+        "estimated_cost_usd": null,
+        "input_tokens": 3965,
+        "is_estimate": true,
+        "kind": "council",
+        "latency_status": "available",
+        "model": "groq/openai/gpt-oss-120b",
+        "name": "iteration-2-critic",
+        "output_tokens": 2066,
+        "role": "critic",
+        "status": "done",
+        "total_tokens": 6031,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 0,
+        "cost_status": "unavailable",
+        "duration_ms": 88407,
+        "estimated_cost_usd": null,
+        "input_tokens": 4187,
+        "is_estimate": true,
+        "kind": "council",
+        "latency_status": "available",
+        "model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
+        "name": "iteration-2-practical",
+        "output_tokens": 6171,
+        "role": "practical",
+        "status": "done",
+        "total_tokens": 10358,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 4864,
+        "cost_status": "unavailable",
+        "duration_ms": 11238,
+        "estimated_cost_usd": null,
+        "input_tokens": 10453,
+        "is_estimate": true,
+        "kind": "council",
+        "latency_status": "available",
+        "model": "deepseek/deepseek-chat",
+        "name": "iteration-2-coordinator",
+        "output_tokens": 1773,
+        "role": "coordinator",
+        "status": "done",
+        "total_tokens": 12226,
+        "usage_status": "available"
+      },
+      {
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": 0,
+        "cost_status": "unavailable",
+        "duration_ms": 96712,
+        "estimated_cost_usd": null,
+        "input_tokens": 1757,
+        "is_estimate": true,
+        "kind": "helper",
+        "latency_status": "available",
+        "model": "openrouter/nvidia/nemotron-3.5-lightning:free",
+        "name": "explainer",
+        "output_tokens": 5017,
+        "role": "explainer",
+        "status": "done",
+        "total_tokens": 6774,
+        "usage_status": "available"
+      }
+    ],
+    "pricing_source": "built-in default estimate (USD per 1M tokens); verify against provider billing",
+    "run_id": "3539df78-9c72-46a0-ab31-1db5cfd6040b",
+    "status": "iteration_limit",
+    "totals": {
+      "cache_creation_input_tokens": null,
+      "cache_read_input_tokens": 4992,
+      "calls_done": 11,
+      "calls_incomplete": 0,
+      "calls_total": 11,
+      "cost_availability": "unavailable",
+      "diagnostic_turns": 0,
+      "estimated_cost_usd": null,
+      "incomplete_operations": [],
+      "input_tokens": 31456,
+      "is_estimate": true,
+      "latency_availability": "complete",
+      "output_tokens": 24010,
+      "recovery_attempts": 0,
+      "subscription_calls": 0,
+      "total_duration_ms": 292059,
+      "total_tokens": 55466,
+      "usage_availability": "complete"
+    }
+  },
+  "verification": {
+    "disagreement_errors": [],
+    "errors": [
+      "analyst: findings[0].title is required"
+    ],
+    "passed": false,
+    "qualification_notes": []
+  }
+}

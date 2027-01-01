@@ -1,0 +1,56 @@
+/* AI Council project site: additions on top of the web UI's app.css (copied in at build time). */
+
+.rail-foot { display: grid; gap: var(--s-3); justify-items: start; }
+.theme-toggle {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; margin-left: -4px;
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--ink-2);
+  font: inherit; font-size: var(--fs-xs); font-weight: 550; cursor: pointer;
+}
+.theme-toggle:hover { border-color: var(--line-strong); color: var(--ink); }
+.theme-toggle:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.theme-toggle .ico { width: 15px; height: 15px; }
+
+/* Get started */
+.get-started { padding-bottom: var(--s-10); }
+.start-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: var(--s-8); align-items: start; }
+.start-steps { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s-6); counter-reset: start; }
+.start-steps li { display: grid; gap: var(--s-2); padding-left: 44px; position: relative; counter-increment: start; }
+.start-steps li::before {
+  content: counter(start); position: absolute; left: 0; top: -2px; width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); font-weight: 700; font-size: var(--fs-sm);
+}
+.start-steps h3 { font-size: var(--fs-md); }
+.cmd {
+  display: flex; align-items: center; gap: var(--s-2); padding: 8px 8px 8px 14px; border-radius: var(--r);
+  background: var(--chamber); border: 1px solid var(--chamber); color: var(--chamber-ink);
+}
+.cmd code { flex: 1; min-width: 0; background: none; border: 0; padding: 0; color: inherit; font-size: 13px; overflow-wrap: anywhere; }
+.cmd .prompt-mark { color: var(--chamber-muted); user-select: none; }
+.cmd .copy-btn { flex: none; background: transparent; border-color: var(--chamber-line); color: var(--chamber-ink); box-shadow: none; }
+.cmd .copy-btn:hover { background: rgba(236, 244, 240, 0.08); border-color: rgba(236, 244, 240, 0.5); color: #fff; }
+.cmd .copy-btn:focus-visible { outline: 2px solid #f1f6f3; outline-offset: 2px; }
+.start-figure { margin: 0; padding: var(--s-3); border-radius: 18px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-2); }
+.start-figure img { display: block; width: 100%; height: auto; border-radius: 10px; }
+.start-figure figcaption { margin-top: var(--s-3); font-size: var(--fs-sm); color: var(--muted); text-align: center; }
+
+.trust-item.lead .hint a { color: var(--chamber-ink); }
+.trust-item.lead .hint a:hover { color: #fff; }
+.closing-note { padding: var(--s-5) var(--s-6); border-radius: var(--r-lg); background: var(--surface-2); border: 1px dashed var(--line-strong); color: var(--ink-2); }
+
+.run-rows { list-style: none; padding: 0; }
+.static-404 .page { padding-top: var(--s-10); }
+
+@media (max-width: 1023px) {
+  .start-grid { grid-template-columns: minmax(0, 1fr); }
+  .rail .nav { order: 2; }
+  .rail .rail-foot { display: flex; order: 3; margin: 0; padding: 0; }
+  .rail-foot .local-badge, .theme-toggle .theme-label { display: none; }
+  .theme-toggle { margin: 0; width: 36px; min-height: 36px; padding: 0; justify-content: center; }
+}
+@media (max-width: 600px) {
+  .rail .nav { order: 3; }
+  .rail .rail-foot { order: 2; margin-left: auto; }
+  .nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .start-steps li { padding-left: 0; padding-top: 38px; }
+  .cmd { flex-wrap: wrap; }
+}
