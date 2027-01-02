@@ -7,11 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-02
+
 ### Security
 - Git reviews no longer send the changed lines of refused files (`.env`, `*.pem`, ...) to model providers. They were listed as skipped, but their contents were still in the patch.
 - The web UI refuses requests with a foreign `Host` header (DNS rebinding).
 
 ### Added
+- `ai-council findings` lists, filters and sorts a saved run's findings; `--verify-citations` checks each quote against the hashed snapshot (`exact`, `approximate`, `missing`, `stale` or `invalid`).
+- Every run writes `report.json` next to the Markdown and HTML reports. `--sarif` and `ai-council report` also write SARIF 2.1.0.
+- Token, latency and estimated cost reporting per call, per role and for the whole run.
+- Presets (`--preset`, `ai-council presets`) and custom read-only specialist roles (`--role`, `ai-council roles`).
+- Git diff reviews: `--git-diff`, `--git-base` and `--git-head`.
+- `ai-council history` lists and compares saved runs, and prepares a verified rerun.
+- `ai-council bundle` exports and verifies a sanitized `.zip` of a run, with optional HMAC signing.
+- `ai-council batch` runs, compares and schedules batches of reviews.
+- `ai-council ui` starts a local web UI on a loopback address for running and browsing reviews.
 - README: an animated walkthrough of the local web UI (`docs/assets/web-ui.gif`), shown before the CLI demo.
 - Project site on GitHub Pages (https://arora-raghav.github.io/ai-council/): the web UI's home page with install steps, and the two demo runs as read-only reports. Built by `scripts/build_site.py` from sanitized demo data in `site/demo-runs/` and deployed by `.github/workflows/pages.yml`.
 - Per-seat sign-in backends: a seat whose model is `amp/<provider>/<model>` (e.g. `--model critic=amp/anthropic/claude-sonnet-4-6`) runs in your Amp workspace while the other seats use their API keys. The Amp SDK path is the existing zero-tool Amp transport, and any tool use in a reply fails the call. Missing SDK, CLI, workspace or sign-in is reported before the first call. `--transport amp` is unchanged; combining it with `amp/` prefixes is refused.
