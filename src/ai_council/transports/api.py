@@ -121,6 +121,14 @@ def _resolve_route(
         # AI_COUNCIL_API_KEY is never sent to a user-defined host.
         return (custom.api_style, custom.endpoint(effective_base_url), model_name, (custom.env_var,))
 
+    if provider == "infron":
+        url, key = _COMPATIBLE_PROVIDERS[provider]
+        if effective_base_url and effective_base_url not in (url, url.removesuffix("/chat/completions")):
+            raise TransportRejectedError("Use a custom provider for a different Infron endpoint")
+        if "/" not in model_name or not all(model_name.split("/")):
+            raise TransportRejectedError("Use infron/vendor/model with the complete model ID")
+        return ("openai", url, model_name, (key,))
+
     if effective_base_url:
         url = (
             effective_base_url
@@ -156,7 +164,7 @@ def _resolve_route(
 
     raise TransportError(
         f"Unsupported API provider: {provider or model!r}; configure base_url or use "
-        "anthropic, openai, openrouter, google, groq, deepseek, mistral, together, xai, fireworks, cerebras, "
+        "anthropic, openai, openrouter, google, groq, deepseek, mistral, together, xai, fireworks, cerebras, infron, "
         "perplexity, ollama, or a provider added in ai-council ui Settings"
     )
 
