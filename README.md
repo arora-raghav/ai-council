@@ -183,6 +183,7 @@ AI Council ships with a zero-bloat `ApiTransport` (`--transport api`, default) a
 | **Anthropic** | `anthropic/claude-sonnet-4-6`, `anthropic/claude-opus-4-6` | `ANTHROPIC_API_KEY` (or `AI_COUNCIL_API_KEY`) |
 | **Google Gemini** | `google/gemini-2.5-pro` | `GEMINI_API_KEY` or `GOOGLE_API_KEY` |
 | **OpenRouter** | `openrouter/anthropic/claude-sonnet-4-6` | `OPENROUTER_API_KEY` |
+| **[Infron](https://infron.ai/docs/frameworks-and-integrations/openai-sdk)** | `infron/qwen/qwen3.6-plus` | `INFRON_API_KEY` |
 | **Groq** | `groq/llama-3.3-70b-versatile` | `GROQ_API_KEY` (or `AI_COUNCIL_API_KEY`) |
 | **DeepSeek** | `deepseek/deepseek-reasoner` | `DEEPSEEK_API_KEY` (or `AI_COUNCIL_API_KEY`) |
 | **Mistral** | `mistral/<model>` | `MISTRAL_API_KEY` (or `AI_COUNCIL_API_KEY`) |
@@ -190,6 +191,8 @@ AI Council ships with a zero-bloat `ApiTransport` (`--transport api`, default) a
 | **Local Ollama** | `ollama/qwen2.5-coder:32b` | Local Ollama server (`OLLAMA_HOST`, default `http://localhost:11434`) |
 | **Custom OpenAI / Anthropic Endpoint** | `openai/<model>` or `anthropic/<model>` | `--base-url https://your-gateway.example/v1` |
 | **Amp Workspace (optional extra)** | `provider/model` | `pip install "ai-council-cli[amp]"` + `ai-council setup --origin https://<workspace>.ampcode.app` |
+
+To use Infron for one seat, set `INFRON_API_KEY` and pass `--model analyst=infron/qwen/qwen3.6-plus`. The built-in route sends `qwen/qwen3.6-plus` to `https://llm.onerouter.pro/v1/chat/completions`. It does not use the shared key. Its public model list cannot verify a key, so Settings skips the key check. Existing custom providers named `infron` keep their configured endpoint.
 
 #### Sign-in backends (per seat)
 
@@ -312,7 +315,7 @@ Replies that are already saved are never paid for again.
 - **New run:** a model for each seat (Analyst, Critic, Practical, Coordinator, Devil's Advocate, Explainer, Intake) plus an "All seats" default, the same as `--model role=provider/model` and `--model all=...`. One click fills in the six-vendor council from the live demo. A preview shows each seat's model and whether its provider key is set, or for an `amp/` seat whether the Amp sign-in is ready.
 - **Reports:** the plain-language answer, the council's answer, recommendations with evidence, disagreements, Devil's Advocate objections and verdicts, follow-up questions, and the models, calls, tokens and estimated cost of the run. Live progress while a run is going.
 - **Settings:** save, replace, test or remove a key per provider; see whether each sign-in backend is installed and signed in (Sign-ins); theme (system, light or dark), density, report section order, and defaults for new runs (saved in this browser).
-- **Add provider:** add a known OpenAI-compatible API (xAI `XAI_API_KEY`, Fireworks `FIREWORKS_API_KEY`, Cerebras `CEREBRAS_API_KEY`, Perplexity `PERPLEXITY_API_KEY`; these also work from the CLI without adding them, e.g. `--model critic=xai/grok-4`) or a custom OpenAI- or Anthropic-compatible endpoint with a name, an ID used as the model prefix, a base URL and an optional key. Custom endpoints are saved in `providers.json` beside `credentials.json` (0600, no keys inside) and work from the CLI too: `--model analyst=mygw/some-model`. Their key is `<ID>_API_KEY` (for `my-gw`, `MY_GW_API_KEY`), from the environment or saved in Settings; the shared `AI_COUNCIL_API_KEY` is never sent to a custom host. Base URLs must be `https://` (plain `http://` only for localhost), without credentials, query or fragment.
+- **Add provider:** add a known OpenAI-compatible API (xAI `XAI_API_KEY`, Fireworks `FIREWORKS_API_KEY`, Cerebras `CEREBRAS_API_KEY`, Infron `INFRON_API_KEY`, Perplexity `PERPLEXITY_API_KEY`; these also work from the CLI without adding them, e.g. `--model critic=xai/grok-4`) or a custom OpenAI- or Anthropic-compatible endpoint with a name, an ID used as the model prefix, a base URL and an optional key. Custom endpoints are saved in `providers.json` beside `credentials.json` (0600, no keys inside) and work from the CLI too: `--model analyst=mygw/some-model`. Their key is `<ID>_API_KEY` (for `my-gw`, `MY_GW_API_KEY`), from the environment or saved in Settings; the shared `AI_COUNCIL_API_KEY` is never sent to a custom host. Base URLs must be `https://` (plain `http://` only for localhost), without credentials, query or fragment.
 
 **Saved keys.** Keys entered in Settings are stored in `credentials.json` in the AI Council home directory (see below; never in your repository), written with owner-only permissions (0600). They are never shown again, returned by the API or logged. Environment variables always take precedence: the provider's own variable, then `AI_COUNCIL_API_KEY`, then the saved key. "Test" lists the provider's models, which costs no tokens.
 

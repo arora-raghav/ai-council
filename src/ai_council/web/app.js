@@ -229,7 +229,7 @@
     nvidia: ["NVIDIA", 5], "meta-llama": ["Meta", 6], meta: ["Meta", 6], google: ["Google", 7],
     "google-vertex": ["Google", 7], mistral: ["Mistral", 8], mistralai: ["Mistral", 8],
   };
-  const HOSTS = { openrouter: "OpenRouter", groq: "Groq", together: "Together AI", ollama: "Ollama", amp: "Amp" };
+  const HOSTS = { openrouter: "OpenRouter", infron: "Infron", groq: "Groq", together: "Together AI", ollama: "Ollama", amp: "Amp" };
   function vendorOf(model) {
     const parts = String(model || "").split("/");
     const provider = (parts[0] || "").toLowerCase();

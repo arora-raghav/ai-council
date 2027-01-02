@@ -42,6 +42,7 @@ SAVABLE_ENV_VARS = frozenset(
         "XAI_API_KEY",
         "FIREWORKS_API_KEY",
         "CEREBRAS_API_KEY",
+        "INFRON_API_KEY",
         "PERPLEXITY_API_KEY",
     }
 )

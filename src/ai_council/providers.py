@@ -63,6 +63,11 @@ KNOWN_PROVIDERS: dict[str, KnownProvider] = {
             "cerebras/llama-3.3-70b",
         ),
         KnownProvider(
+            "infron", "Infron", "INFRON_API_KEY",
+            # The public model list does not validate a key.
+            "https://llm.onerouter.pro/v1/chat/completions", None, "infron/qwen/qwen3.6-plus",
+        ),
+        KnownProvider(
             "perplexity", "Perplexity", "PERPLEXITY_API_KEY",
             "https://api.perplexity.ai/chat/completions", None, "perplexity/sonar-pro",
         ),
@@ -151,7 +156,7 @@ def _custom_from(raw: Any) -> dict[str, CustomProvider]:
             continue
         try:
             provider = CustomProvider(
-                slug=validate_slug(slug),
+                slug=validate_slug(slug, existing=True),
                 label=_clean_label(entry.get("label"), slug),
                 base_url=validate_base_url(entry.get("base_url")),
                 api_style=_check_style(entry.get("api_style")),
@@ -170,7 +175,7 @@ def custom_providers() -> dict[str, CustomProvider]:
 
 
 def custom_provider(slug: str) -> CustomProvider | None:
-    if not slug or slug in BUILTIN_PREFIXES:
+    if not slug or (slug in BUILTIN_PREFIXES and slug != "infron"):
         return None
     return custom_providers().get(slug)
 
@@ -202,12 +207,16 @@ def _save(enabled: list[str], custom: dict[str, CustomProvider]) -> None:
 # ------------------------------------------------------------------ validation
 
 
-def validate_slug(value: Any) -> str:
+def validate_slug(value: Any, *, existing: bool = False) -> str:
     if not isinstance(value, str) or not _SLUG_PATTERN.fullmatch(value.strip()):
         raise CredentialError(
             "The ID must be 1 to 32 lowercase letters, digits or hyphens, starting with a letter."
         )
     slug = value.strip()
+    # Settings allowed this ID before the preset existed. Keep a saved endpoint
+    # in control of its own key instead of silently routing it to a different host.
+    if existing and slug == "infron":
+        return slug
     if slug in BUILTIN_PREFIXES:
         raise CredentialError(f"{slug!r} is already a built-in provider. Choose another ID.")
     if custom_env_var(slug) in _RESERVED_ENV_VARS:
@@ -284,6 +293,8 @@ def _clean_example(value: Any, slug: str) -> str | None:
 def enable_known(provider_id: Any) -> KnownProvider:
     if not isinstance(provider_id, str) or provider_id not in KNOWN_PROVIDERS:
         raise CredentialError("Unknown provider.")
+    if custom_provider(provider_id) is not None:
+        raise CredentialError("A custom provider already uses this ID.")
     enabled = enabled_known()
     if provider_id not in enabled:
         enabled.append(provider_id)
@@ -301,7 +312,7 @@ def add_custom(
     *, slug: Any, label: Any, base_url: Any, api_style: Any, example_model: Any = None, replace: bool = False
 ) -> CustomProvider:
     """Add (or with ``replace``, update) a custom provider. Returns it; never touches keys."""
-    clean_slug = validate_slug(slug)
+    clean_slug = validate_slug(slug, existing=replace)
     current = custom_providers()
     if clean_slug in current and not replace:
         raise CredentialError(f"A provider with the ID {clean_slug!r} already exists.")

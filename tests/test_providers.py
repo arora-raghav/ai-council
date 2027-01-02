@@ -16,8 +16,8 @@ from test_web_ui import _http_json
 from ai_council import credentials, providers
 from ai_council.config import resolve_configuration
 from ai_council.transports.api import ApiTransport, _resolve_route
-from ai_council.transports.base import TransportRejectedError, TransportRequest
-from ai_council.web_ui import CouncilWebApp, CouncilWebServer, check_provider_key
+from ai_council.transports.base import TransportError, TransportRejectedError, TransportRequest, TransportTimeoutError
+from ai_council.web_ui import CouncilWebApp, CouncilWebServer, check_provider_key, credentials_payload
 
 SECRET = "gw_custom_secret_value_9731"
 POSIX = os.name == "posix"
@@ -54,6 +54,101 @@ def test_rejects_unsafe_base_urls(url: str) -> None:
 )
 def test_accepts_https_and_loopback_http(url: str) -> None:
     assert providers.validate_base_url(url) == url.rstrip("/")
+
+
+def test_infron_route_uses_only_its_dedicated_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    model = "infron/qwen/qwen3.6-plus"
+    url = "https://llm.onerouter.pro/v1/chat/completions"
+    for base_url in (None, url, url.removesuffix("/chat/completions")):
+        assert _resolve_route(model, base_url) == ("openai", url, "qwen/qwen3.6-plus", ("INFRON_API_KEY",))
+    monkeypatch.setenv("AI_COUNCIL_API_KEY", "shared")
+    monkeypatch.setenv("OPENAI_API_KEY", "unrelated")
+    with pytest.raises(TransportRejectedError, match="INFRON_API_KEY"):
+        ApiTransport().check_credentials([model])
+    credentials.save_key("INFRON_API_KEY", SECRET)
+    ApiTransport().check_credentials([model])
+    with pytest.raises(TransportRejectedError):
+        ApiTransport(base_url="https://other.example/v1").check_credentials([model])
+    for bad in ("infron/bare", "infron//id", "infron/vendor/"):
+        with pytest.raises(TransportRejectedError):
+            _resolve_route(bad, None)
+
+    item = next(p for p in credentials_payload()["providers"] if p["id"] == "infron")
+    assert item["saved"] and not item["testable"] and item["example_model"] == model
+    assert SECRET not in json.dumps(item)
+    with pytest.raises(credentials.CredentialError, match="no free key check"):
+        check_provider_key("infron")
+
+
+def test_infron_settings_add_preview_and_remove(tmp_path: Path) -> None:
+    app = CouncilWebApp(runs_root=tmp_path / "runs", home=tmp_path / "home")
+    with CouncilWebServer(app, host="127.0.0.1", port=0) as server:
+        post = lambda path, data: _http_json(server.url + path, method="POST", headers=_headers(app), body=data)
+        status, added = post("/api/providers/add", {"kind": "known", "id": "infron", "key": SECRET})
+        assert status == 200 and added["added"] == "infron"
+        status, preview = post("/api/preview", {
+            "prompt": "Test", "models": {"all": "infron/qwen/qwen3.6-plus"}, "skip_intake": True, "reasoning": "low",
+        })
+        assert status == 200, preview
+        assert {seat["key"]["set_by"] for seat in preview["seats"]} == {"INFRON_API_KEY"}
+        status, removed = post("/api/providers/remove", {"provider": "infron"})
+        assert status == 200 and "infron" in {p["id"] for p in removed["available"]}
+        assert credentials.lookup_key(("INFRON_API_KEY",)) is None
+        assert SECRET not in json.dumps([added, preview, removed])
+
+
+def test_infron_preserves_existing_custom_endpoint() -> None:
+    previous = {"base_url": "https://private.example/v1", "api_style": "openai"}
+    credentials.write_private_json(providers.providers_path(), {"custom": {"infron": previous}}, prefix=".providers-")
+    credentials.save_key("INFRON_API_KEY", SECRET)
+    items = [p for p in credentials_payload()["providers"] if p["id"] == "infron"]
+    assert len(items) == 1 and items[0]["kind"] == "custom"
+    assert _resolve_route("infron/internal", None)[1] == "https://private.example/v1/chat/completions"
+    with pytest.raises(credentials.CredentialError):
+        providers.enable_known("infron")
+    providers.add_custom(
+        slug="infron", label="Existing", replace=True, api_style="openai", base_url="https://llm.onerouter.pro/v1"
+    )
+    with pytest.raises(credentials.CredentialError, match="no free key check"):
+        check_provider_key("infron")
+    assert providers.remove_custom("infron").label == "Existing"
+    with pytest.raises(credentials.CredentialError):
+        providers.add_custom(slug="infron", label="New", **previous)
+
+
+def test_infron_history_text_only_and_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INFRON_API_KEY", SECRET)
+    model = "infron/openai/gpt-4o-mini"
+    prior = [{"role": "user", "content": "one"}, {"role": "assistant", "content": "two"}]
+    request = TransportRequest(prompt="three", model=model, history=prior, timeout_seconds=7)
+    replies = iter(["ok", "tool", "timeout", "denied"])
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        assert str(req.url) == "https://llm.onerouter.pro/v1/chat/completions"
+        assert req.headers["authorization"] == f"Bearer {SECRET}"
+        assert req.extensions["timeout"]["read"] == 7
+        assert json.loads(req.content) == {
+            "model": "openai/gpt-4o-mini", "messages": [*prior, {"role": "user", "content": "three"}],
+        }
+        kind = next(replies)
+        if kind == "timeout":
+            raise httpx.ReadTimeout(SECRET)
+        if kind == "denied":
+            return httpx.Response(401, text=SECRET)
+        message = {"content": "four"} if kind == "ok" else {"tool_calls": [{"id": SECRET}]}
+        return httpx.Response(200, json={"choices": [{"message": message}]})
+
+    async def exercise() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            transport = ApiTransport(client=client)
+            result = await transport.invoke(request)
+            assert result.model == model and result.text == "four"
+            for error in (TransportError, TransportTimeoutError, TransportRejectedError):
+                with pytest.raises(error) as caught:
+                    await transport.invoke(request)
+                assert SECRET not in str(caught.value)
+
+    _run(exercise())
 
 
 def test_known_providers_route_without_being_added() -> None:

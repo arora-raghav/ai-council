@@ -156,10 +156,13 @@ def _provider_rows() -> list[dict[str, Any]]:
     ]
     enabled = set(providers_mod.enabled_known())
     saved = saved_key_metadata()
+    custom_by_id = providers_mod.custom_providers()
     for known in providers_mod.KNOWN_PROVIDERS.values():
+        if known.id in custom_by_id:
+            continue
         if known.id in enabled or _env_is_set(known.env_var) or known.env_var in saved:
             rows.append({"id": known.id, "label": known.label, "example_model": known.example_model, "kind": "known"})
-    for custom in providers_mod.custom_providers().values():
+    for custom in custom_by_id.values():
         rows.append(
             {
                 "id": custom.slug,
@@ -313,6 +316,8 @@ def _key_check(provider_id: str) -> tuple[str, str] | None:
         return _KEY_CHECKS[provider_id]
     custom = providers_mod.custom_provider(provider_id)
     if custom is not None:
+        if custom.models_url() == "https://llm.onerouter.pro/v1/models":
+            return None
         return custom.models_url(), ("anthropic" if custom.api_style == "anthropic" else "bearer")
     return None
 
