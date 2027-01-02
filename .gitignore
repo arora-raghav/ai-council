@@ -13,3 +13,4 @@ backups/
 *.local.json
 workspace.txt
 models.json
+_site/

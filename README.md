@@ -8,6 +8,8 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-green.svg)](LICENSE)
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://docs.astral.sh/ruff/)
 
+**Live demo: [arora-raghav.github.io/ai-council](https://arora-raghav.github.io/ai-council/)**: read two real council reports (a code review and a rent-or-buy decision) in the same view as the local web UI, with every citation, objection and verdict.
+
 Single LLMs often agree with whichever way you frame a question. AI Council sends any proposition, tradeoff, or code snapshot to three independent specialist models (**Analyst**, **Critic**, **Practical**) and a **Coordinator**, runs blind rotated peer critique where reviewers must name a weakness even when agreeing, stress-tests the draft with a **Devil's Advocate**, and outputs a zero-JS static HTML decision log plus Markdown report. Reviewers never edit files, run commands, or browse the web.
 
 <p align="center">

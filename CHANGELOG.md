@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - README: an animated walkthrough of the local web UI (`docs/assets/web-ui.gif`), shown before the CLI demo.
+- Project site on GitHub Pages (https://arora-raghav.github.io/ai-council/): the web UI's home page with install steps, and the two demo runs as read-only reports. Built by `scripts/build_site.py` from sanitized demo data in `site/demo-runs/` and deployed by `.github/workflows/pages.yml`.
 - Per-seat sign-in backends: a seat whose model is `amp/<provider>/<model>` (e.g. `--model critic=amp/anthropic/claude-sonnet-4-6`) runs in your Amp workspace while the other seats use their API keys. The Amp SDK path is the existing zero-tool Amp transport, and any tool use in a reply fails the call. Missing SDK, CLI, workspace or sign-in is reported before the first call. `--transport amp` is unchanged; combining it with `amp/` prefixes is refused.
 - `GET /api/backends` (CSRF- and Host-checked) and a Settings → Sign-ins section: installed, workspace, signed in (from `amp account list --json`, keeping only whether an account exists) and the command that fixes each. New run shows a badge per sign-in seat and warns before starting when one is not ready. `ai-council setup --show` prints the same readiness.
 - Usage: calls made through a sign-in backend are marked `cost_status: "subscription"` and counted in `subscription_calls`; they are never priced as $0, and a run made only of such calls has `cost_availability: "subscription"`.
