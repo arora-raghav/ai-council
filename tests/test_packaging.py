@@ -21,7 +21,7 @@ class PackagingTests(unittest.TestCase):
         project = data["project"]
         self.assertEqual(project["name"], "ai-council-cli")
         self.assertEqual(project["version"], ai_council.__version__)
-        self.assertEqual(project["version"], "0.2.2")
+        self.assertEqual(project["version"], "0.3.0")
         self.assertEqual(project["scripts"]["ai-council"], "ai_council.cli:main")
         self.assertEqual(project["scripts"]["ai-council-cli"], "ai_council.cli:main")
         self.assertIn("Repository", project["urls"])

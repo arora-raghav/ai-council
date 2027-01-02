@@ -13,12 +13,12 @@
 Single LLMs often agree with whichever way you frame a question. AI Council sends any proposition, tradeoff, or code snapshot to three independent specialist models (**Analyst**, **Critic**, **Practical**) and a **Coordinator**, runs blind rotated peer critique where reviewers must name a weakness even when agreeing, stress-tests the draft with a **Devil's Advocate**, and outputs a zero-JS static HTML decision log plus Markdown report. Reviewers never edit files, run commands, or browse the web.
 
 <p align="center">
-  <img src="docs/assets/web-ui.gif" alt="AI Council local web UI walkthrough: the home page hemicycle, a new run with the six-vendor council and live seating preview, a report with the Devil's Advocate objection accepted and exact citations, and Settings API keys" width="840" />
+  <img src="https://raw.githubusercontent.com/arora-raghav/ai-council/main/docs/assets/web-ui.gif" alt="AI Council local web UI walkthrough: the home page hemicycle, a new run with the six-vendor council and live seating preview, a report with the Devil's Advocate objection accepted and exact citations, and Settings API keys" width="840" />
 </p>
 <p align="center"><em>The local web UI: <code>ai-council ui --open</code></em></p>
 
 <p align="center">
-  <img src="docs/assets/terminal-demo.gif" alt="AI Council CLI demo running uvx ai-council-cli with blind rotated peer critique, Devil's Advocate objection, and SHA-256 citation grounding" width="840" />
+  <img src="https://raw.githubusercontent.com/arora-raghav/ai-council/main/docs/assets/terminal-demo.gif" alt="AI Council CLI demo running uvx ai-council-cli with blind rotated peer critique, Devil's Advocate objection, and SHA-256 citation grounding" width="840" />
 </p>
 <p align="center"><em>The CLI: <code>uvx ai-council-cli</code></em></p>
 
@@ -85,7 +85,7 @@ ai-council --prompt "Review src/api.py" --repo . --context src/api.py --prepare-
 ```
 
 <p align="center">
-  <img src="docs/assets/report-preview.svg" alt="AI Council static HTML report preview showing consensus verdict, disagreements, devil's advocate objection, and exact file:line citations" width="840" />
+  <img src="https://raw.githubusercontent.com/arora-raghav/ai-council/main/docs/assets/report-preview.svg" alt="AI Council static HTML report preview showing consensus verdict, disagreements, devil's advocate objection, and exact file:line citations" width="840" />
 </p>
 
 ---
@@ -93,7 +93,7 @@ ai-council --prompt "Review src/api.py" --repo . --context src/api.py --prepare-
 ## See It Run (live)
 
 <p align="center">
-  <img src="docs/assets/live-run.gif" alt="Live recording of a six-model AI Council reviewing a refund handler: Qwen, GPT-OSS, Nemotron, DeepSeek and Gemini find four planted bugs and a CI gate exits with code 3" width="840" />
+  <img src="https://raw.githubusercontent.com/arora-raghav/ai-council/main/docs/assets/live-run.gif" alt="Live recording of a six-model AI Council reviewing a refund handler: Qwen, GPT-OSS, Nemotron, DeepSeek and Gemini find four planted bugs and a CI gate exits with code 3" width="840" />
 </p>
 
 Two real runs, recorded live with six models from five vendors, all free or nearly free:
@@ -306,7 +306,7 @@ Replies that are already saved are never paid for again.
 
 `ai-council ui --open` serves a page on `127.0.0.1` for starting runs and reading their reports. It checks the `Host` header and a per-session CSRF token, uses a strict Content Security Policy, and loads nothing from the network.
 
-![AI Council web UI home](docs/design/web-ui/home.jpg)
+![AI Council web UI home](https://raw.githubusercontent.com/arora-raghav/ai-council/main/docs/design/web-ui/home.jpg)
 
 - **Home:** what the council does and how, with the seating chart, the pipeline, the seats and your saved runs.
 - **New run:** a model for each seat (Analyst, Critic, Practical, Coordinator, Devil's Advocate, Explainer, Intake) plus an "All seats" default, the same as `--model role=provider/model` and `--model all=...`. One click fills in the six-vendor council from the live demo. A preview shows each seat's model and whether its provider key is set, or for an `amp/` seat whether the Amp sign-in is ready.
@@ -334,9 +334,9 @@ Ordered by what most increases trust that a council beats asking one model. The 
 
 | Stage | Focus | Highlights |
 |---|---|---|
-| **Now (v0.3)** | Safe to leave unattended | Spend cap with an estimate shown up front · model fallback for refused calls only · release automation ([#21](https://github.com/arora-raghav/ai-council/issues/21)) |
-| **Next (v0.4)** | Prove it, and go where reviews happen | Public benchmark (council vs a single model on planted issues) · GitHub Action with PR comments, SARIF and `--fail-on` · MCP server for Claude Code, Cursor and other agents |
-| **Later (v0.5+)** | Deeper councils, more decisions | Suggested context you approve · outcome tracking · councils for contracts, vendors, hiring and property · PDF and web input · team decision log with Slack or Teams |
+| **Now (v0.4)** | Safe to leave unattended | Spend cap with an estimate shown up front · model fallback for refused calls only · release automation ([#21](https://github.com/arora-raghav/ai-council/issues/21)) |
+| **Next (v0.5)** | Prove it, and go where reviews happen | Public benchmark (council vs a single model on planted issues) · GitHub Action with PR comments, SARIF and `--fail-on` · MCP server for Claude Code, Cursor and other agents |
+| **Later (v0.6+)** | Deeper councils, more decisions | Suggested context you approve · outcome tracking · councils for contracts, vendors, hiring and property · PDF and web input · team decision log with Slack or Teams |
 
 The read-only, text-only boundary will not change: reviewers will never run code, edit files or browse.
 
