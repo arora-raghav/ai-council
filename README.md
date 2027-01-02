@@ -2,6 +2,10 @@
 
 **Bounded, read-only multi-model council to stress-test decisions, propositions, and code with blind rotated peer critique, Devil's Advocate review, and SHA-256 citation grounding.**
 
+<p align="center">
+  <a href="https://arora-raghav.github.io/ai-council/"><img alt="Open the live demo" src="https://img.shields.io/badge/%E2%96%B6%20Open%20the%20live%20demo-arora--raghav.github.io%2Fai--council-2563eb?style=for-the-badge"></a>
+</p>
+
 [![PyPI](https://img.shields.io/pypi/v/ai-council-cli.svg)](https://pypi.org/project/ai-council-cli/)
 [![CI](https://github.com/arora-raghav/ai-council/actions/workflows/ci.yml/badge.svg)](https://github.com/arora-raghav/ai-council/actions/workflows/ci.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
